@@ -30,8 +30,10 @@ jobs:
         with:
           ndk-version: r28
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+           - name: Prepare Android SDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Build sing-box library
         env:
