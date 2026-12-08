@@ -1,0 +1,80 @@
+package app.smartvpn
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.VpnService
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import app.smartvpn.data.NetworkMemory
+import app.smartvpn.data.ProfileStore
+import app.smartvpn.ui.MainScreen
+import app.smartvpn.ui.SmartVpnTheme
+import app.smartvpn.vpn.SmartVpnService
+import app.smartvpn.vpn.VpnState
+import app.smartvpn.vpn.VpnStatus
+
+class MainActivity : ComponentActivity() {
+
+    private var pendingProfileId: String? = null
+
+    private val vpnPermission = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            startVpn(pendingProfileId)
+        } else {
+            VpnStatus.set(VpnState.Failed("VPN permission was not granted"))
+        }
+    }
+
+    private val notificationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* the VPN works without it; the notification just stays hidden */ }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ProfileStore.init(this)
+        NetworkMemory.init(this)
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        setContent {
+            SmartVpnTheme {
+                MainScreen(
+                    onConnect = { profileId -> requestConnect(profileId) },
+                    onDisconnect = { sendAction(SmartVpnService.ACTION_DISCONNECT) },
+                )
+            }
+        }
+    }
+
+    /** profileId == null means Smart Connect. */
+    private fun requestConnect(profileId: String?) {
+        pendingProfileId = profileId
+        val permissionIntent = VpnService.prepare(this)
+        if (permissionIntent != null) {
+            vpnPermission.launch(permissionIntent)
+        } else {
+            startVpn(profileId)
+        }
+    }
+
+    private fun startVpn(profileId: String?) {
+        val intent = Intent(this, SmartVpnService::class.java).setAction(SmartVpnService.ACTION_CONNECT)
+        if (profileId != null) intent.putExtra(SmartVpnService.EXTRA_PROFILE_ID, profileId)
+        ContextCompat.startForegroundService(this, intent)
+    }
+
+    private fun sendAction(action: String) {
+        startService(Intent(this, SmartVpnService::class.java).setAction(action))
+    }
+}
