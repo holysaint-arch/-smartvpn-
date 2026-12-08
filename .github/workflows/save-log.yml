@@ -1,0 +1,39 @@
+name: Save build log
+
+on:
+  workflow_run:
+    workflows: ["Build APK"]
+    types: [completed]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the project files
+        uses: actions/checkout@v4
+
+      - name: Collect the log
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          gh run view "${{ github.event.workflow_run.id }}" --repo "${{ github.repository }}" --log-failed > "$RUNNER_TEMP/out/full.log" 2>&1 || true
+          head -n 80 "$RUNNER_TEMP/out/full.log" > "$RUNNER_TEMP/out/head.log"
+          tail -n 150 "$RUNNER_TEMP/out/full.log" > "$RUNNER_TEMP/out/tail.log"
+          grep -E "(^|[[:space:]])e: |error:|FAILURE|What went wrong|Execution failed|Unresolved|cannot find|no such file|undefined:|fatal|panic|exit status" "$RUNNER_TEMP/out/full.log" | head -n 200 > "$RUNNER_TEMP/out/errors.log" || true
+          echo "run ${{ github.event.workflow_run.id }}: ${{ github.event.workflow_run.conclusion }}" > "$RUNNER_TEMP/out/summary.txt"
+
+      - name: Publish to the logs branch
+        run: |
+          git config user.name "build-log-bot"
+          git config user.email "build-log-bot@users.noreply.github.com"
+          git checkout --orphan logs
+          git rm -rf . > /dev/null 2>&1 || true
+          cp "$RUNNER_TEMP/out/head.log" "$RUNNER_TEMP/out/tail.log" "$RUNNER_TEMP/out/errors.log" "$RUNNER_TEMP/out/summary.txt" .
+          git add head.log tail.log errors.log summary.txt
+          git commit -m "build log"
+          git push -f origin logs
