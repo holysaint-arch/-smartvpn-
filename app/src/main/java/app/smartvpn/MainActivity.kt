@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import app.smartvpn.data.AppSettings
 import app.smartvpn.data.NetworkMemory
 import app.smartvpn.data.ProfileStore
 import app.smartvpn.data.ShareSettings
@@ -42,6 +43,7 @@ class MainActivity : ComponentActivity() {
         ProfileStore.init(this)
         NetworkMemory.init(this)
         ShareSettings.init(this)
+        AppSettings.init(this)
 
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

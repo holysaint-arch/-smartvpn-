@@ -15,13 +15,18 @@ import java.util.concurrent.TimeUnit
  */
 object Prober {
     /** An HTTP client that sends everything through the local proxy (so it goes through the VPN server). */
-    fun clientThrough(local: LocalProxy, timeoutMs: Long): OkHttpClient =
+    fun clientThrough(local: LocalProxy?, timeoutMs: Long): OkHttpClient =
         OkHttpClient.Builder()
-            .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", local.port)))
-            .proxyAuthenticator { _, response ->
-                response.request.newBuilder()
-                    .header("Proxy-Authorization", Credentials.basic(local.user, local.pass))
-                    .build()
+            .apply {
+                // null = no local proxy: the app's own traffic already goes through the tunnel (OpenVPN mode)
+                if (local != null) {
+                    proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", local.port)))
+                    proxyAuthenticator { _, response ->
+                        response.request.newBuilder()
+                            .header("Proxy-Authorization", Credentials.basic(local.user, local.pass))
+                            .build()
+                    }
+                }
             }
             .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
             .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
@@ -35,7 +40,7 @@ object Prober {
     )
 
     /** Returns the round-trip time in milliseconds, or null if nothing got through. */
-    fun probe(local: LocalProxy, timeoutMs: Long = 7000): Long? {
+    fun probe(local: LocalProxy?, timeoutMs: Long = 7000): Long? {
         val client = clientThrough(local, timeoutMs)
 
         for (url in urls) {

@@ -1,6 +1,15 @@
 package app.smartvpn.ui
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import app.smartvpn.data.AppSettings
+import app.smartvpn.data.isOpenVpn
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -111,10 +120,22 @@ fun MainScreen(
     val state by VpnStatus.state.collectAsStateWithLifecycle()
     val logs by VpnStatus.logs.collectAsStateWithLifecycle()
     val pings by VpnStatus.pings.collectAsStateWithLifecycle()
+    val settings by AppSettings.state.collectAsStateWithLifecycle()
     var showAdd by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showAll by remember { mutableStateOf(false) }
+    var loginFor by remember { mutableStateOf<Profile?>(null) }
 
-    val active = state is VpnState.Connecting || state is VpnState.Connected
+    BackHandler(enabled = showSettings) { showSettings = false }
+    if (showSettings) {
+        SettingsScreen(onBack = { showSettings = false }, onAddTile = onAddTile)
+        return
+    }
+
+    val dark = isSystemInDarkTheme()
+    val connected = state is VpnState.Connected
+    val active = state is VpnState.Connecting || connected
     val sorted = remember(profiles, pings) {
         if (pings.ms.isEmpty()) {
             profiles
@@ -122,31 +143,83 @@ fun MainScreen(
             profiles.sortedBy { p -> pings.ms[p.id]?.takeIf { it > 0 } ?: Int.MAX_VALUE }
         }
     }
+    // After connecting only the 5 best servers are shown (the others are one tap away).
+    val visible = remember(sorted, connected, showAll, settings, state) {
+        if (connected && !showAll) {
+            val usable = sorted.filter { it.id !in settings.excluded }
+            val top = usable.take(5).toMutableList()
+            val current = (state as? VpnState.Connected)?.profileId
+            if (current != null && top.none { it.id == current }) {
+                sorted.firstOrNull { it.id == current }?.let { top.add(0, it); if (top.size > 5) top.removeAt(5) }
+            }
+            top
+        } else {
+            sorted
+        }
+    }
+    val hiddenCount = profiles.size - visible.size
 
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    // The eye: opens as soon as you tap, closes when the VPN is off.
+    val openTarget = if (active) 1f else 0f
+    val open by animateFloatAsState(openTarget, tween(1100, easing = FastOutSlowInEasing), label = "eyeOpen")
+    val light by animateFloatAsState(openTarget, tween(2000, easing = FastOutSlowInEasing), label = "light")
+    val search = rememberInfiniteTransition(label = "search")
+    val lookPhase by search.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "look",
+    )
+    val look = if (state is VpnState.Connecting) lookPhase else 0f
+
+    var rootPos by remember { mutableStateOf(Offset.Zero) }
+    var eyeCenter by remember { mutableStateOf(Offset.Zero) }
+
+    Surface(
+        modifier = Modifier.fillMaxSize().onGloballyPositioned { rootPos = it.positionInWindow() },
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        LightBackdrop(open = light, center = eyeCenter, dark = dark)
+
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { showSettings = true }) {
+                    Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                }
                 Text(
                     "Smart VPN",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).padding(start = 4.dp),
                 )
-                if (onAddTile != null) TextButton(onClick = onAddTile) { Text("Quick tile") }
                 TextButton(onClick = { showLogs = !showLogs }) { Text(if (showLogs) "Hide log" else "Log") }
             }
 
             AnimatedVisibility(visible = !showLogs) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    PowerButton(
-                        state = state,
-                        enabled = profiles.isNotEmpty() || active,
-                        onClick = { if (active) onDisconnect() else onConnect(null) },
-                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(vertical = 8.dp)
+                            .size(width = 260.dp, height = 150.dp)
+                            .onGloballyPositioned {
+                                val p = it.positionInWindow()
+                                eyeCenter = Offset(
+                                    p.x - rootPos.x + it.size.width / 2f,
+                                    p.y - rootPos.y + it.size.height / 2f,
+                                )
+                            }
+                            .clickable(
+                                enabled = profiles.isNotEmpty() || active,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { if (active) onDisconnect() else onConnect(null) },
+                    ) {
+                        EyeButton(open = open, look = look, dark = dark, modifier = Modifier.fillMaxSize())
+                    }
                     StatusText(state, hasServers = profiles.isNotEmpty())
                     Spacer(Modifier.height(10.dp))
                     AnimatedVisibility(
-                        visible = state is VpnState.Connected,
+                        visible = connected,
                         enter = fadeIn() + expandVertically(),
                         exit = fadeOut() + shrinkVertically(),
                     ) {
@@ -163,17 +236,10 @@ fun MainScreen(
                 }
             }
 
-            AnimatedVisibility(visible = !showLogs) {
-                Column {
-                    Spacer(Modifier.height(6.dp))
-                    ShareCard(connected = state is VpnState.Connected)
-                }
-            }
-
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Servers (${profiles.size})",
+                    if (connected && !showAll) "Top servers" else "Servers (${profiles.size})",
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
@@ -197,7 +263,7 @@ fun MainScreen(
                 showLogs -> LogPanel(logs, Modifier.weight(1f))
                 profiles.isEmpty() -> Text(
                     "No servers yet. Tap Add: paste a link, scan a QR code, or pick a file " +
-                        "(vless, vmess, trojan, ss, hysteria2, WireGuard .conf, or a subscription URL).",
+                        "(vless, vmess, trojan, ss, hysteria2, WireGuard .conf, OpenVPN .ovpn, or a subscription URL).",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),
                 )
@@ -205,16 +271,25 @@ fun MainScreen(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(sorted, key = { it.id }) { profile ->
+                    items(visible, key = { it.id }) { profile ->
                         val isCurrent = (state as? VpnState.Connected)?.profileId == profile.id
                         ProfileRow(
                             profile = profile,
                             isCurrent = isCurrent,
+                            enabledForSmart = profile.id !in settings.excluded,
                             ping = pings.ms[profile.id],
                             onUse = { onConnect(profile.id) },
                             onDelete = { ProfileStore.remove(profile.id) },
+                            onLogin = { loginFor = profile },
                             modifier = Modifier.animateItem(),
                         )
+                    }
+                    if (connected && (hiddenCount > 0 || showAll)) {
+                        item(key = "toggle-all") {
+                            TextButton(onClick = { showAll = !showAll }, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (showAll) "Show only the top 5" else "Show all servers ($hiddenCount more)")
+                            }
+                        }
                     }
                 }
             }
@@ -224,88 +299,7 @@ fun MainScreen(
     if (showAdd) {
         AddDialog(onDismiss = { showAdd = false })
     }
-}
-
-// ------------------------------------------------------------------- Hero
-
-@Composable
-private fun PowerButton(state: VpnState, enabled: Boolean, onClick: () -> Unit) {
-    val target = when (state) {
-        is VpnState.Connected -> StatusGreen
-        is VpnState.Connecting -> StatusAmber
-        is VpnState.Failed -> MaterialTheme.colorScheme.error
-        VpnState.Disconnected -> MaterialTheme.colorScheme.primary
-    }
-    val color by animateColorAsState(target, tween(500), label = "buttonColor")
-    val disc = MaterialTheme.colorScheme.surface
-
-    val transition = rememberInfiniteTransition(label = "hero")
-    val pulse by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart),
-        label = "pulse",
-    )
-    val breathe by transition.animateFloat(
-        initialValue = 0.9f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "breathe",
-    )
-    val connecting = state is VpnState.Connecting
-    val connected = state is VpnState.Connected
-
-    Box(
-        modifier = Modifier
-            .size(160.dp)
-            .clickable(
-                enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val r = size.minDimension / 2
-            val c = center
-            if (connecting) {
-                drawCircle(
-                    color = color.copy(alpha = (1f - pulse) * 0.5f),
-                    radius = r * (0.62f + 0.38f * pulse),
-                    center = c,
-                    style = Stroke(width = 3.dp.toPx()),
-                )
-            }
-            if (connected) {
-                drawCircle(color = color.copy(alpha = 0.14f), radius = r * 0.98f * breathe, center = c)
-                drawCircle(color = color.copy(alpha = 0.10f), radius = r * 0.80f * breathe, center = c)
-            }
-            val main = r * 0.58f
-            drawCircle(color = disc, radius = main, center = c)
-            drawCircle(color = color, radius = main, center = c, style = Stroke(width = 4.dp.toPx()))
-
-            // The power symbol.
-            val ir = main * 0.42f
-            val w = 5.dp.toPx()
-            drawArc(
-                color = color,
-                startAngle = -60f,
-                sweepAngle = 300f,
-                useCenter = false,
-                topLeft = Offset(c.x - ir, c.y - ir),
-                size = Size(ir * 2, ir * 2),
-                style = Stroke(width = w, cap = StrokeCap.Round),
-            )
-            drawLine(
-                color = color,
-                start = Offset(c.x, c.y - ir * 1.15f),
-                end = Offset(c.x, c.y - ir * 0.1f),
-                strokeWidth = w,
-                cap = StrokeCap.Round,
-            )
-        }
-    }
+    loginFor?.let { LoginDialog(it, onDismiss = { loginFor = null }) }
 }
 
 @Composable
@@ -418,99 +412,17 @@ private fun LocationCard() {
     }
 }
 
-@Composable
-private fun ShareCard(connected: Boolean) {
-    val share by ShareSettings.state.collectAsStateWithLifecycle()
-    val clipboard = LocalClipboardManager.current
-    val context = LocalContext.current
-    var ips by remember { mutableStateOf(emptyList<String>()) }
-    LaunchedEffect(share.enabled, connected) {
-        if (share.enabled) ips = withContext(Dispatchers.IO) { localAddresses() }
-    }
-    Card(
-        modifier = Modifier.fillMaxWidth().animateContentSize(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Share over hotspot", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "Other phones use this VPN without any app",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = share.enabled, onCheckedChange = {
-                    ShareSettings.setEnabled(it)
-                    if (connected) {
-                        Toast.makeText(context, "Applies the next time you connect", Toast.LENGTH_SHORT).show()
-                    }
-                })
-            }
-            AnimatedVisibility(visible = share.enabled) {
-                Column(modifier = Modifier.padding(top = 10.dp)) {
-                    Text(
-                        "1. Turn on your phone's hotspot.\n" +
-                            "2. On the other phone, join that Wi-Fi, open its settings, set Proxy to Manual and enter:",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    val host = ips.firstOrNull() ?: "(turn on hotspot / Wi-Fi)"
-                    val details = "Host: $host\nPort: ${share.port}\nUser: ${share.user}\nPassword: ${share.pass}"
-                    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(10.dp)) {
-                        Text(
-                            details,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(10.dp).fillMaxWidth(),
-                        )
-                    }
-                    if (ips.size > 1) {
-                        Text(
-                            "Other addresses of this phone: " + ips.drop(1).joinToString(", "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Row {
-                        TextButton(onClick = { clipboard.setText(AnnotatedString(details)) }) { Text("Copy") }
-                        TextButton(onClick = { ShareSettings.newPassword() }) { Text("New password") }
-                    }
-                    Text(
-                        "Works only while the VPN is connected. Keep the password private.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** This phone's own IPv4 addresses on Wi-Fi / hotspot networks (not the VPN or mobile data). */
-private fun localAddresses(): List<String> = try {
-    java.net.NetworkInterface.getNetworkInterfaces().toList()
-        .filter { it.isUp && !it.isLoopback && !it.name.startsWith("tun") && !it.name.startsWith("rmnet") }
-        .flatMap { it.inetAddresses.toList() }
-        .filterIsInstance<java.net.Inet4Address>()
-        .filter { it.isSiteLocalAddress }
-        .mapNotNull { it.hostAddress }
-        .filter { it != "172.19.0.1" }
-        .distinct()
-} catch (e: Exception) {
-    emptyList()
-}
-
 // ------------------------------------------------------------ Server list
 
 @Composable
 private fun ProfileRow(
     profile: Profile,
     isCurrent: Boolean,
+    enabledForSmart: Boolean,
     ping: Int?,
     onUse: () -> Unit,
     onDelete: () -> Unit,
+    onLogin: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val container by animateColorAsState(
@@ -518,6 +430,9 @@ private fun ProfileRow(
         tween(400),
         label = "rowColor",
     )
+    val needsLogin = profile.isOpenVpn &&
+        (profile.outbound["needs_auth"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+    val hasLogin = !(profile.outbound["username"] as? kotlinx.serialization.json.JsonPrimitive)?.content.isNullOrEmpty()
     Card(
         modifier = modifier.fillMaxWidth().clickable(onClick = onUse),
         colors = CardDefaults.cardColors(containerColor = container),
@@ -527,17 +442,69 @@ private fun ProfileRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(profile.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    profile.protocol.uppercase() + if (isCurrent) "  -  in use" else "",
+                    profile.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabledForSmart) 1f else 0.5f),
+                )
+                Text(
+                    profile.protocol.uppercase() +
+                        (if (!enabledForSmart) "  -  off in Settings" else "") +
+                        (if (isCurrent) "  -  in use" else ""),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (isCurrent) StatusGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (needsLogin) {
+                TextButton(onClick = onLogin) { Text(if (hasLogin) "Login" else "Login needed") }
             }
             PingBadge(ping)
             IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "Delete") }
         }
     }
+}
+
+/** Username and password for an OpenVPN server. */
+@Composable
+private fun LoginDialog(profile: Profile, onDismiss: () -> Unit) {
+    fun current(key: String) = (profile.outbound[key] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+    var user by remember { mutableStateOf(current("username")) }
+    var pass by remember { mutableStateOf(current("password")) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Login for ${profile.name}") },
+        text = {
+            Column {
+                OutlinedTextField(value = user, onValueChange = { user = it }, label = { Text("Username") }, singleLine = true)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = pass,
+                    onValueChange = { pass = it },
+                    label = { Text("Password") },
+                    singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                ProfileStore.update(profile.id) { p ->
+                    p.copy(
+                        outbound = kotlinx.serialization.json.JsonObject(
+                            p.outbound + mapOf(
+                                "username" to kotlinx.serialization.json.JsonPrimitive(user),
+                                "password" to kotlinx.serialization.json.JsonPrimitive(pass),
+                            ),
+                        ),
+                    )
+                }
+                onDismiss()
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

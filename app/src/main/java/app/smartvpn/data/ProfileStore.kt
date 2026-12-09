@@ -55,6 +55,12 @@ object ProfileStore {
         save(_profiles.value.filterNot { it.id == id })
     }
 
+    /** Replaces a profile's settings (used to save an OpenVPN login). */
+    @Synchronized
+    fun update(id: String, transform: (Profile) -> Profile) {
+        save(_profiles.value.map { if (it.id == id) transform(it) else it })
+    }
+
     @Synchronized
     fun clear() {
         save(emptyList())

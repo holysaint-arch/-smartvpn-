@@ -18,7 +18,7 @@ data class IpDetails(
 /** Asks a public "what is my IP" service THROUGH the VPN, so the answer is the VPN server's address. */
 object IpInfo {
 
-    fun lookup(local: LocalProxy): IpDetails? {
+    fun lookup(local: LocalProxy?): IpDetails? {
         val client = Prober.clientThrough(local, 8000)
         // 1) ipwho.is
         try {

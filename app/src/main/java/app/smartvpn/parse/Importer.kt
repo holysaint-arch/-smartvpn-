@@ -40,6 +40,14 @@ object Importer {
 
     /** A file the user picked: a WireGuard .conf, or a text file holding links / a subscription. */
     suspend fun fromFile(fileName: String, text: String): Outcome {
+        if (OvpnParser.looksLikeOvpn(text)) {
+            return try {
+                val parsed = OvpnParser.parse(text, fileName.substringBeforeLast('.'))
+                Outcome(listOf(toProfile(parsed)), emptyList())
+            } catch (e: ParseException) {
+                Outcome(emptyList(), listOf("$fileName: ${e.message}"))
+            }
+        }
         if (WireGuardParser.looksLikeConfig(text)) {
             return try {
                 val parsed = WireGuardParser.parseConfig(text, fileName.substringBeforeLast('.'))
@@ -55,11 +63,19 @@ object Importer {
         id = UUID.randomUUID().toString(),
         name = parsed.name,
         protocol = parsed.protocol,
+        engine = parsed.engine,
         outbound = parsed.outbound,
     )
 
     /** Pure function (no network): text -> profiles. */
     fun fromText(text: String): Outcome {
+        if (OvpnParser.looksLikeOvpn(text)) {
+            return try {
+                Outcome(listOf(toProfile(OvpnParser.parse(text, null))), emptyList())
+            } catch (e: ParseException) {
+                Outcome(emptyList(), listOf(e.message ?: "bad OpenVPN file"))
+            }
+        }
         if (WireGuardParser.looksLikeConfig(text)) {
             return try {
                 Outcome(listOf(toProfile(WireGuardParser.parseConfig(text))), emptyList())

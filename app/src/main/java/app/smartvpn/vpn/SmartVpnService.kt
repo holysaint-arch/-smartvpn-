@@ -29,7 +29,10 @@ import app.smartvpn.core.EngineServer
 import app.smartvpn.core.LocalProxy
 import app.smartvpn.core.ShareProxy
 import app.smartvpn.data.ShareSettings
+import app.smartvpn.data.AppSettings
 import app.smartvpn.data.NetworkMemory
+import app.smartvpn.data.isOpenVpn
+import app.smartvpn.data.usableProfiles
 import app.smartvpn.data.Profile
 import app.smartvpn.data.ProfileStore
 import io.nekohasekai.libbox.BoxService
@@ -126,6 +129,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
         ProfileStore.init(this)
         NetworkMemory.init(this)
         ShareSettings.init(this)
+        AppSettings.init(this)
         createChannel()
     }
 
@@ -226,25 +230,73 @@ class SmartVpnService : VpnService(), PlatformInterface {
 
     private suspend fun runSession(selectedId: String?) {
         val smart = selectedId == null
-        val all = ProfileStore.profiles.value
-        if (all.isEmpty()) {
+        val settings = AppSettings.state.value
+        val everything = ProfileStore.profiles.value
+        if (everything.isEmpty()) {
             fail("Add a server first")
             return
         }
-        var networkKey = NetworkKey.current(this)
-        VpnStatus.set(VpnState.Connecting("Checking ${all.size} server(s)"))
-        updateNotification("Checking servers...")
+        // Smart Connect uses the servers switched on in Settings and the TCP/UDP choice;
+        // tapping one server uses exactly that one.
+        val pool = if (smart) usableProfiles(everything, settings) else everything.filter { it.id == selectedId }
+        if (pool.isEmpty()) {
+            fail(if (smart) "No server matches your Settings (check the server list and TCP/UDP)" else "Server not found")
+            return
+        }
+        val singboxPool = pool.filter { !it.isOpenVpn }
+        val ovpnPool = pool.filter { it.isOpenVpn }
 
-        val list = withContext(Dispatchers.IO) { prepareEntries(all) }
-        if (list.isEmpty()) {
-            fail("No usable server (see Log)")
-            return
+        val budgetMs = if (settings.timeoutSec == 0) Long.MAX_VALUE else settings.timeoutSec * 1000L
+        val startedAt = SystemClock.elapsedRealtime()
+        fun timeLeft(): Long =
+            if (budgetMs == Long.MAX_VALUE) Long.MAX_VALUE else budgetMs - (SystemClock.elapsedRealtime() - startedAt)
+
+        var attempt = 0
+        while (currentCoroutineContext().isActive) {
+            attempt++
+            val networkKey = NetworkKey.current(this)
+            VpnStatus.set(VpnState.Connecting(if (attempt == 1) "Looking for a working server" else "Trying again (round $attempt)"))
+            updateNotification("Connecting...")
+
+            // 1) sing-box servers (VLESS, VMess, Trojan, Shadowsocks, Hysteria2, WireGuard)
+            if (singboxPool.isNotEmpty()) {
+                val outcome = trySingbox(singboxPool, selectedId, networkKey, smart, timeLeft())
+                if (outcome == SessionEnd.CONNECTED_THEN_LOST) return
+                if (outcome == SessionEnd.CANCELLED) return
+            }
+            // 2) OpenVPN servers, when sing-box found nothing
+            if (VpnStatus.state.value !is VpnState.Connected && ovpnPool.isNotEmpty()) {
+                val outcome = tryOpenVpn(ovpnPool, networkKey, timeLeft())
+                if (outcome == SessionEnd.CONNECTED_THEN_LOST || outcome == SessionEnd.CANCELLED) return
+            }
+            if (VpnStatus.state.value is VpnState.Connected) return
+
+            if (timeLeft() <= 0) break
+            VpnStatus.log("No server worked, retrying")
+            delay(minOf(2000L, maxOf(timeLeft(), 200L)))
+            if (timeLeft() <= 0) break
         }
+        withContext(Dispatchers.IO) { stopBox() }
+        fail(
+            if (smart) "No server worked within the time limit"
+            else "Could not connect with this server",
+        )
+    }
+
+    private enum class SessionEnd { NO_SERVER, CONNECTED_THEN_LOST, CANCELLED }
+
+    /** One round with the sing-box servers: start the engine, ping, connect, then watch. */
+    private suspend fun trySingbox(
+        pool: List<Profile>,
+        selectedId: String?,
+        networkKey: String,
+        smart: Boolean,
+        timeLeftMs: Long,
+    ): SessionEnd {
+        val list = withContext(Dispatchers.IO) { prepareEntries(pool) }
+        if (list.isEmpty()) return SessionEnd.NO_SERVER
         val fixed = if (smart) null else list.firstOrNull { it.profile.id == selectedId }
-        if (!smart && fixed == null) {
-            fail("This server's settings are not valid (see Log)")
-            return
-        }
+        if (!smart && fixed == null) return SessionEnd.NO_SERVER
         val remembered = NetworkMemory.order(networkKey, list.map { it.profile })
             .firstOrNull()?.let { p -> list.first { it.profile.id == p.id } }
         val start = fixed ?: remembered ?: list.first()
@@ -253,37 +305,41 @@ class SmartVpnService : VpnService(), PlatformInterface {
         try {
             withContext(Dispatchers.IO) { startEngine(list, start, withTun = true) }
         } catch (e: Throwable) {
-            fail("Could not start: ${e.message ?: e.javaClass.simpleName}")
-            return
+            VpnStatus.log("Could not start: ${e.message ?: e.javaClass.simpleName}")
+            return SessionEnd.NO_SERVER
         }
         currentCoroutineContext().ensureActive()
         VpnStatus.setTraffic(Traffic())
         VpnStatus.setIp(null)
         startStats()
 
-        var current: Entry? = if (smart) chooseFastest(list, networkKey, null) else verifyFixed(start, networkKey)
+        val pingMs = timeLeftMs.coerceIn(3000L, 5000L).toInt()
+        var current: Entry? =
+            if (smart) chooseFastest(list, networkKey, null, pingMs) else verifyFixed(start, networkKey)
         if (current == null) {
             withContext(Dispatchers.IO) { stopBox() }
-            fail(
-                if (smart) "None of the ${list.size} servers worked on this network"
-                else "Could not connect with this server",
-            )
-            return
+            return SessionEnd.NO_SERVER
         }
         announce(current)
+        watchSingbox(list, current, smart)
+        return SessionEnd.CONNECTED_THEN_LOST
+    }
 
-        // Watch the connection.
+    /** Watches the live sing-box connection until it is lost for good (then fails) or the user stops it. */
+    private suspend fun watchSingbox(list: List<Entry>, first: Entry, smart: Boolean) {
+        var current = first
         var failures = 0
+        var networkKey = NetworkKey.current(this)
         wake.tryReceive()
         while (currentCoroutineContext().isActive) {
             val reason = withTimeoutOrNull(if (failures > 0) 4_000L else 25_000L) { wake.receive() }
 
             if (reason == Wake.RETEST && smart) {
                 networkKey = NetworkKey.current(this)
-                val better = chooseFastest(list, networkKey, null)
+                val better = chooseFastest(list, networkKey, null, 5000)
                 if (better == null) {
                     withContext(Dispatchers.IO) { stopBox() }
-                    fail("None of the ${list.size} servers worked")
+                    fail("None of the servers worked")
                     return
                 }
                 current = better
@@ -296,7 +352,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
             val latency = withContext(Dispatchers.IO) { Prober.probe(proxy, PROBE_TIMEOUT_MS) }
             if (latency != null) {
                 failures = 0
-                VpnStatus.set(VpnState.Connected(current!!.profile.id, current.profile.name, latency))
+                VpnStatus.set(VpnState.Connected(current.profile.id, current.profile.name, latency))
                 continue
             }
             failures++
@@ -305,17 +361,17 @@ class SmartVpnService : VpnService(), PlatformInterface {
 
             // The connection stopped carrying traffic.
             networkKey = NetworkKey.current(this)
-            NetworkMemory.record(networkKey, current!!.profile.id, false)
+            NetworkMemory.record(networkKey, current.profile.id, false)
             if (!smart) {
                 withContext(Dispatchers.IO) { stopBox() }
                 fail("Connection lost")
                 return
             }
             VpnStatus.log("Connection lost on ${current.profile.name}, testing the others")
-            val next = chooseFastest(list, networkKey, current)
+            val next = chooseFastest(list, networkKey, current, 5000)
             if (next == null) {
                 withContext(Dispatchers.IO) { stopBox() }
-                fail("None of the ${list.size} servers worked on this network")
+                fail("None of the servers worked on this network")
                 return
             }
             current = next
@@ -324,8 +380,114 @@ class SmartVpnService : VpnService(), PlatformInterface {
         }
     }
 
+    // ------------------------------------------------------------- OpenVPN
+
+    private var ovpn: OpenVpnEngine? = null
+
+    /** Tries each OpenVPN server in turn. Returns when connected-and-lost, cancelled, or none worked. */
+    private suspend fun tryOpenVpn(pool: List<Profile>, networkKey: String, timeLeftMs: Long): SessionEnd {
+        if (!OpenVpnEngine.isAvailable(this)) {
+            VpnStatus.log("OpenVPN engine is not included in this build")
+            return SessionEnd.NO_SERVER
+        }
+        val order = NetworkMemory.order(networkKey, pool)
+        for (profile in order) {
+            currentCoroutineContext().ensureActive()
+            VpnStatus.set(VpnState.Connecting("OpenVPN: ${profile.name}"))
+            updateNotification("OpenVPN: ${profile.name}")
+            val perServerMs = if (timeLeftMs == Long.MAX_VALUE) 40_000L else timeLeftMs.coerceIn(8_000L, 40_000L)
+
+            val engine = OpenVpnEngine(
+                context = this,
+                profile = profile,
+                newBuilder = { Builder() },
+                protectSocket = { protect(it) },
+                onBytes = { down, up -> onOvpnBytes(down, up) },
+            )
+            ovpn = engine
+            lastOvpnBytes = null
+            withContext(Dispatchers.IO) { engine.start() }
+
+            val until = SystemClock.elapsedRealtime() + perServerMs
+            while (currentCoroutineContext().isActive && !engine.connected && engine.failure == null &&
+                !engine.ended && SystemClock.elapsedRealtime() < until
+            ) {
+                delay(250)
+            }
+            if (!currentCoroutineContext().isActive) return SessionEnd.CANCELLED
+
+            if (!engine.connected) {
+                VpnStatus.log("OpenVPN ${profile.name}: ${engine.failure ?: "no answer in time"}")
+                NetworkMemory.record(networkKey, profile.id, false)
+                withContext(Dispatchers.IO) { engine.stop() }
+                ovpn = null
+                continue
+            }
+
+            // Connected: check that traffic really flows.
+            val latency = withContext(Dispatchers.IO) { Prober.probe(null, PROBE_TIMEOUT_MS) }
+            if (latency == null) {
+                VpnStatus.log("OpenVPN ${profile.name}: connected but no traffic")
+                NetworkMemory.record(networkKey, profile.id, false)
+                withContext(Dispatchers.IO) { engine.stop() }
+                ovpn = null
+                continue
+            }
+            NetworkMemory.record(networkKey, profile.id, true)
+            currentName = profile.name
+            VpnStatus.set(VpnState.Connected(profile.id, profile.name, latency))
+            VpnStatus.log("Connected via ${profile.name} (OpenVPN)")
+            VpnStatus.setTraffic(Traffic())
+            updateNotification(null)
+            refreshIp(direct = true)
+
+            // Watch.
+            var failures = 0
+            while (currentCoroutineContext().isActive) {
+                delay(10_000)
+                if (engine.ended || engine.failure != null) {
+                    VpnStatus.log("OpenVPN connection ended: ${engine.failure ?: "closed"}")
+                    break
+                }
+                val ms = withContext(Dispatchers.IO) { Prober.probe(null, PROBE_TIMEOUT_MS) }
+                if (ms != null) {
+                    failures = 0
+                    VpnStatus.set(VpnState.Connected(profile.id, profile.name, ms))
+                } else if (++failures >= 3) {
+                    VpnStatus.log("OpenVPN stopped carrying traffic")
+                    break
+                }
+            }
+            if (!currentCoroutineContext().isActive) return SessionEnd.CANCELLED
+            NetworkMemory.record(networkKey, profile.id, false)
+            withContext(Dispatchers.IO) { engine.stop() }
+            ovpn = null
+            withContext(Dispatchers.IO) { stopBox() }
+            fail("Connection lost")
+            return SessionEnd.CONNECTED_THEN_LOST
+        }
+        return SessionEnd.NO_SERVER
+    }
+
+    private var lastOvpnBytes: Triple<Long, Long, Long>? = null
+
+    private fun onOvpnBytes(down: Long, up: Long) {
+        val now = SystemClock.elapsedRealtime()
+        val last = lastOvpnBytes
+        var downSpeed = 0L
+        var upSpeed = 0L
+        if (last != null) {
+            val seconds = ((now - last.third) / 1000.0).coerceAtLeast(0.2)
+            downSpeed = ((down - last.first) / seconds).toLong().coerceAtLeast(0)
+            upSpeed = ((up - last.second) / seconds).toLong().coerceAtLeast(0)
+        }
+        lastOvpnBytes = Triple(down, up, now)
+        VpnStatus.setTraffic(Traffic(upSpeed, downSpeed, up, down))
+        if (VpnStatus.state.value is VpnState.Connected) updateNotification(null)
+    }
+
     /** Pings every server at once, then takes the fastest one that really carries traffic. */
-    private suspend fun chooseFastest(list: List<Entry>, networkKey: String, avoid: Entry?): Entry? {
+    private suspend fun chooseFastest(list: List<Entry>, networkKey: String, avoid: Entry?, pingMs: Int = 5000): Entry? {
         val api = clash ?: return null
         VpnStatus.set(VpnState.Connecting("Testing ${list.size} server(s)"))
         updateNotification("Testing ${list.size} servers...")
@@ -333,7 +495,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
 
         val result = withContext(Dispatchers.IO) {
             try {
-                api.testAll(5000)
+                api.testAll(pingMs)
             } catch (e: Exception) {
                 VpnStatus.log("Ping test failed: ${e.message}")
                 emptyMap()
@@ -429,7 +591,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
         mainJob = scope.launch {
             previous?.cancelAndJoin()
             withContext(Dispatchers.IO) { stopBox() }
-            val all = ProfileStore.profiles.value
+            val all = ProfileStore.profiles.value.filter { !it.isOpenVpn }
             if (all.isEmpty()) {
                 leaveForeground()
                 return@launch
@@ -482,8 +644,8 @@ class SmartVpnService : VpnService(), PlatformInterface {
         }
     }
 
-    private fun refreshIp() {
-        val proxy = local ?: return
+    private fun refreshIp(direct: Boolean = false) {
+        val proxy = if (direct) null else (local ?: return)
         ipJob?.cancel()
         VpnStatus.setIp(null)
         ipJob = scope.launch {
@@ -502,6 +664,10 @@ class SmartVpnService : VpnService(), PlatformInterface {
     private fun stopBox() {
         statsJob?.cancel()
         ipJob?.cancel()
+        ovpn?.let {
+            try { it.stop() } catch (e: Exception) { }
+        }
+        ovpn = null
         val (service, pfd) = synchronized(boxLock) {
             val pair = Pair(box, tunPfd)
             box = null

@@ -20,6 +20,7 @@ data class ParsedLink(
     val name: String,
     val protocol: String,
     val outbound: JsonObject,
+    val engine: String = "singbox",
 )
 
 /**

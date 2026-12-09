@@ -1,6 +1,11 @@
 package app.smartvpn
 
 import app.smartvpn.core.ClashApi
+import app.smartvpn.data.Profile
+import app.smartvpn.data.Settings
+import app.smartvpn.data.TransportMode
+import app.smartvpn.data.usableProfiles
+import app.smartvpn.parse.OvpnParser
 import app.smartvpn.core.ConfigBuilder
 import app.smartvpn.core.EngineServer
 import app.smartvpn.core.LocalProxy
@@ -193,5 +198,47 @@ class LinkParserAndConfigTest {
         )
         File(dir, "multi-headless.json").writeText(ConfigBuilder.buildMulti(servers, "s2", proxy, api, withTun = false))
         File(dir, "wireguard-only.json").writeText(ConfigBuilder.buildMulti(servers.takeLast(1), "s6", proxy, api))
+    }
+
+    // -------------------------------------------------------------- OpenVPN
+
+    private val ovpn = """
+        client
+        dev tun
+        proto tcp
+        remote vpn.example.com 443
+        management 127.0.0.1 7505
+        auth-user-pass
+        <ca>
+        -----BEGIN CERTIFICATE-----
+        MIIB
+        -----END CERTIFICATE-----
+        </ca>
+    """.trimIndent()
+
+    @Test
+    fun parsesOvpnFile() {
+        assertTrue(OvpnParser.looksLikeOvpn(ovpn))
+        val p = OvpnParser.parse(ovpn, "my-server")
+        assertEquals("openvpn", p.protocol)
+        assertEquals("openvpn", p.engine)
+        assertEquals("tcp", str(p.outbound, "proto"))
+        assertEquals("443", str(p.outbound, "server_port"))
+        assertEquals("true", str(p.outbound, "needs_auth"))
+        val config = str(p.outbound, "config")
+        assertTrue(!config.contains("management"))
+        assertTrue(!config.contains("dev tun"))
+        assertTrue(config.contains("-----BEGIN CERTIFICATE-----"))
+    }
+
+    @Test
+    fun transportFilterWorks() {
+        fun profile(link: String) = Profile("id", "n", "p", outbound = LinkParser.parse(link).outbound)
+        val vless = profile(vlessWs)
+        val hy = profile(hy2)
+        val s = Settings(transport = TransportMode.UDP)
+        assertEquals(listOf(hy.id), usableProfiles(listOf(vless, hy), s).map { it.id })
+        assertEquals(2, usableProfiles(listOf(vless, hy), Settings()).size)
+        assertEquals(0, usableProfiles(listOf(vless), s).size)
     }
 }

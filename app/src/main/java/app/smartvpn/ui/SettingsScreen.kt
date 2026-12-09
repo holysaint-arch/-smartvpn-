@@ -1,0 +1,284 @@
+package app.smartvpn.ui
+
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.smartvpn.data.AppSettings
+import app.smartvpn.data.ProfileStore
+import app.smartvpn.data.ShareSettings
+import app.smartvpn.data.TransportMode
+import app.smartvpn.data.transports
+import app.smartvpn.vpn.VpnState
+import app.smartvpn.vpn.VpnStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Composable
+fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
+    val settings by AppSettings.state.collectAsStateWithLifecycle()
+    val profiles by ProfileStore.profiles.collectAsStateWithLifecycle()
+    val state by VpnStatus.state.collectAsStateWithLifecycle()
+
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back") }
+                Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            }
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // ---- Connection type
+                item {
+                    Section("Connection type", "Smart Connect only uses servers of this kind.") {
+                        TransportMode.entries.forEach { mode ->
+                            OptionRow(
+                                selected = settings.transport == mode,
+                                label = mode.label,
+                                hint = when (mode) {
+                                    TransportMode.AUTO -> "Use every server (recommended)"
+                                    TransportMode.TCP -> "VLESS, VMess, Trojan, Shadowsocks, OpenVPN-TCP. Slower, but passes strict networks."
+                                    TransportMode.UDP -> "Hysteria2, WireGuard, Shadowsocks, OpenVPN-UDP. Faster, but some networks block it."
+                                },
+                                onClick = { AppSettings.setTransport(mode) },
+                            )
+                        }
+                    }
+                }
+
+                // ---- Timeout
+                item {
+                    Section("Connection time limit", "How long the app keeps looking for a working server.") {
+                        AppSettings.timeoutChoices.forEach { (seconds, label) ->
+                            OptionRow(
+                                selected = settings.timeoutSec == seconds,
+                                label = label,
+                                hint = if (seconds == 0) "Never gives up until you press disconnect" else null,
+                                onClick = { AppSettings.setTimeout(seconds) },
+                            )
+                        }
+                    }
+                }
+
+                // ---- Servers to use
+                item {
+                    Section("Servers to use", "Tick the servers Smart Connect may choose from.") {
+                        if (profiles.isEmpty()) {
+                            Text("No servers yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            Row {
+                                TextButton(onClick = { AppSettings.selectAll() }) { Text("Select all") }
+                                TextButton(onClick = { AppSettings.selectNone(profiles) }) { Text("Select none") }
+                            }
+                            profiles.forEach { profile ->
+                                val on = profile.id !in settings.excluded
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { AppSettings.setIncluded(profile.id, !on) },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(checked = on, onCheckedChange = { AppSettings.setIncluded(profile.id, it) })
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            profile.protocol.uppercase() + "  -  " +
+                                                profile.transports().joinToString("/") { it.uppercase() },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ---- Hotspot
+                item { ShareCard(connected = state is VpnState.Connected) }
+
+                // ---- Quick tile
+                item {
+                    Section("Quick button", "Connect from the swipe-down panel with one tap.") {
+                        if (onAddTile != null) {
+                            TextButton(onClick = onAddTile) { Text("Add Smart VPN to quick settings") }
+                        } else {
+                            Text(
+                                "Swipe down twice, tap the pencil, and drag the Smart VPN tile into the panel.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                item { Spacer(Modifier.height(24.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, subtitle: String, content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().animateContentSize(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun OptionRow(selected: Boolean, label: String, hint: String?, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label)
+            if (hint != null) {
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ShareCard(connected: Boolean) {
+    val share by ShareSettings.state.collectAsStateWithLifecycle()
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    var ips by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(share.enabled, connected) {
+        if (share.enabled) ips = withContext(Dispatchers.IO) { localAddresses() }
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth().animateContentSize(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Share over hotspot", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Other phones use this VPN without any app",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = share.enabled, onCheckedChange = {
+                    ShareSettings.setEnabled(it)
+                    if (connected) {
+                        Toast.makeText(context, "Applies the next time you connect", Toast.LENGTH_SHORT).show()
+                    }
+                })
+            }
+            AnimatedVisibility(visible = share.enabled) {
+                Column(modifier = Modifier.padding(top = 10.dp)) {
+                    Text(
+                        "1. Turn on your phone's hotspot.\n" +
+                            "2. On the other phone, join that Wi-Fi, open its settings, set Proxy to Manual and enter:",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    val host = ips.firstOrNull() ?: "(turn on hotspot / Wi-Fi)"
+                    val details = "Host: $host\nPort: ${share.port}\nUser: ${share.user}\nPassword: ${share.pass}"
+                    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(10.dp)) {
+                        Text(
+                            details,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(10.dp).fillMaxWidth(),
+                        )
+                    }
+                    if (ips.size > 1) {
+                        Text(
+                            "Other addresses of this phone: " + ips.drop(1).joinToString(", "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row {
+                        TextButton(onClick = { clipboard.setText(AnnotatedString(details)) }) { Text("Copy") }
+                        TextButton(onClick = { ShareSettings.newPassword() }) { Text("New password") }
+                    }
+                    Text(
+                        "Works only while the VPN is connected. Keep the password private.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** This phone's own IPv4 addresses on Wi-Fi / hotspot networks (not the VPN or mobile data). */
+private fun localAddresses(): List<String> = try {
+    java.net.NetworkInterface.getNetworkInterfaces().toList()
+        .filter { it.isUp && !it.isLoopback && !it.name.startsWith("tun") && !it.name.startsWith("rmnet") }
+        .flatMap { it.inetAddresses.toList() }
+        .filterIsInstance<java.net.Inet4Address>()
+        .filter { it.isSiteLocalAddress }
+        .mapNotNull { it.hostAddress }
+        .filter { it != "172.19.0.1" }
+        .distinct()
+} catch (e: Exception) {
+    emptyList()
+}
+
