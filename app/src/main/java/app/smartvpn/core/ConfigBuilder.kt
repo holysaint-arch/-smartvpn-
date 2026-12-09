@@ -13,6 +13,9 @@ import kotlinx.serialization.json.putJsonObject
 /** Local loopback proxy that the app uses to test a profile (password protected). */
 data class LocalProxy(val port: Int, val user: String, val pass: String)
 
+/** A password-protected proxy open to the hotspot / Wi-Fi network (for other phones). */
+data class ShareProxy(val port: Int, val user: String, val pass: String)
+
 /** sing-box's local control API (127.0.0.1 only, password protected). Used for ping tests, switching and traffic counters. */
 data class ClashApi(val port: Int, val secret: String)
 
@@ -135,6 +138,7 @@ object ConfigBuilder {
         clash: ClashApi,
         withTun: Boolean = true,
         logLevel: String = "warn",
+        share: ShareProxy? = null,
     ): String {
         require(servers.isNotEmpty()) { "no servers" }
         val outbounds = servers.filter { !it.isEndpoint }
@@ -147,7 +151,7 @@ object ConfigBuilder {
                 put("timestamp", true)
             }
             put("dns", dnsBlock())
-            putJsonArray("inbounds") { inboundItems(withTun, local).forEach { add(it) } }
+            putJsonArray("inbounds") { inboundItems(withTun, local, share).forEach { add(it) } }
 
             putJsonArray("outbounds") {
                 outbounds.forEach { add(JsonObject(it.json + ("tag" to JsonPrimitive(it.tag)))) }
@@ -203,7 +207,7 @@ object ConfigBuilder {
         put("strategy", "ipv4_only")
     }
 
-    private fun inboundItems(withTun: Boolean, local: LocalProxy): List<JsonObject> = buildList {
+    private fun inboundItems(withTun: Boolean, local: LocalProxy, share: ShareProxy?): List<JsonObject> = buildList {
         if (withTun) {
             add(
                 buildJsonObject {
@@ -233,6 +237,22 @@ object ConfigBuilder {
                 }
             },
         )
+        if (share != null) {
+            add(
+                buildJsonObject {
+                    put("type", "mixed")
+                    put("tag", "share-in")
+                    put("listen", "0.0.0.0")
+                    put("listen_port", share.port)
+                    putJsonArray("users") {
+                        addJsonObject {
+                            put("username", share.user)
+                            put("password", share.pass)
+                        }
+                    }
+                },
+            )
+        }
     }
 
     private fun routeBlock(): JsonObject = buildJsonObject {

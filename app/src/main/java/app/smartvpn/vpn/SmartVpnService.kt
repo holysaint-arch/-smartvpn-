@@ -27,6 +27,8 @@ import app.smartvpn.core.ClashApi
 import app.smartvpn.core.ConfigBuilder
 import app.smartvpn.core.EngineServer
 import app.smartvpn.core.LocalProxy
+import app.smartvpn.core.ShareProxy
+import app.smartvpn.data.ShareSettings
 import app.smartvpn.data.NetworkMemory
 import app.smartvpn.data.Profile
 import app.smartvpn.data.ProfileStore
@@ -123,6 +125,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
         connectivity = getSystemService(ConnectivityManager::class.java)
         ProfileStore.init(this)
         NetworkMemory.init(this)
+        ShareSettings.init(this)
         createChannel()
     }
 
@@ -206,6 +209,8 @@ class SmartVpnService : VpnService(), PlatformInterface {
             val config = ConfigBuilder.buildMulti(
                 list.map { EngineServer(it.tag, it.profile.outbound) },
                 selected.tag, proxy, api, withTun = withTun, logLevel = "warn",
+                share = ShareSettings.state.value.takeIf { it.enabled && withTun }
+                    ?.let { ShareProxy(it.port, it.user, it.pass) },
             )
             val service = Libbox.newService(config, this)
             synchronized(boxLock) { box = service }

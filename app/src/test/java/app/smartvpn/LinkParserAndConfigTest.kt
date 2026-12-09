@@ -4,6 +4,7 @@ import app.smartvpn.core.ClashApi
 import app.smartvpn.core.ConfigBuilder
 import app.smartvpn.core.EngineServer
 import app.smartvpn.core.LocalProxy
+import app.smartvpn.core.ShareProxy
 import app.smartvpn.parse.Importer
 import app.smartvpn.parse.LinkParser
 import app.smartvpn.parse.ParseException
@@ -187,7 +188,9 @@ class LinkParserAndConfigTest {
             EngineServer("s${links.size}", WireGuardParser.parseConfig(wgConf).outbound)
         val proxy = LocalProxy(20808, "u", "p")
         val api = ClashApi(20809, "sec")
-        File(dir, "multi-all.json").writeText(ConfigBuilder.buildMulti(servers, "s0", proxy, api))
+        File(dir, "multi-all.json").writeText(
+            ConfigBuilder.buildMulti(servers, "s0", proxy, api, share = ShareProxy(8282, "vpn", "abcd2345")),
+        )
         File(dir, "multi-headless.json").writeText(ConfigBuilder.buildMulti(servers, "s2", proxy, api, withTun = false))
         File(dir, "wireguard-only.json").writeText(ConfigBuilder.buildMulti(servers.takeLast(1), "s6", proxy, api))
     }

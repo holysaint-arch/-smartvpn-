@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import app.smartvpn.data.NetworkMemory
 import app.smartvpn.data.ProfileStore
+import app.smartvpn.data.ShareSettings
 import app.smartvpn.ui.MainScreen
 import app.smartvpn.ui.SmartVpnTheme
 import app.smartvpn.vpn.SmartVpnService
@@ -40,6 +41,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         ProfileStore.init(this)
         NetworkMemory.init(this)
+        ShareSettings.init(this)
 
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -54,6 +56,7 @@ class MainActivity : ComponentActivity() {
                     onDisconnect = { sendAction(SmartVpnService.ACTION_DISCONNECT) },
                     onTest = { startVpnAction(SmartVpnService.ACTION_TEST) },
                     onFastest = { sendAction(SmartVpnService.ACTION_FASTEST) },
+                    onAddTile = if (Build.VERSION.SDK_INT >= 33) ({ addTile() }) else null,
                 )
             }
         }
@@ -79,6 +82,18 @@ class MainActivity : ComponentActivity() {
     /** For actions that may start the service from scratch (it then runs in the foreground). */
     private fun startVpnAction(action: String) {
         ContextCompat.startForegroundService(this, Intent(this, SmartVpnService::class.java).setAction(action))
+    }
+
+    /** Asks Android to add the Smart VPN button to the quick-settings panel (Android 13+). */
+    private fun addTile() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val manager = getSystemService(android.app.StatusBarManager::class.java)
+        manager.requestAddTileService(
+            android.content.ComponentName(this, app.smartvpn.vpn.VpnTileService::class.java),
+            "Smart VPN",
+            android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_notify),
+            mainExecutor,
+        ) { }
     }
 
     private fun sendAction(action: String) {

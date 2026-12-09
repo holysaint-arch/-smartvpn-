@@ -57,6 +57,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -86,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.smartvpn.data.Profile
 import app.smartvpn.data.ProfileStore
+import app.smartvpn.data.ShareSettings
 import app.smartvpn.parse.Importer
 import app.smartvpn.vpn.Format
 import app.smartvpn.vpn.IpInfo
@@ -103,6 +105,7 @@ fun MainScreen(
     onDisconnect: () -> Unit,
     onTest: () -> Unit,
     onFastest: () -> Unit,
+    onAddTile: (() -> Unit)? = null,
 ) {
     val profiles by ProfileStore.profiles.collectAsStateWithLifecycle()
     val state by VpnStatus.state.collectAsStateWithLifecycle()
@@ -129,6 +132,7 @@ fun MainScreen(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
+                if (onAddTile != null) TextButton(onClick = onAddTile) { Text("Quick tile") }
                 TextButton(onClick = { showLogs = !showLogs }) { Text(if (showLogs) "Hide log" else "Log") }
             }
 
@@ -156,6 +160,13 @@ fun MainScreen(
                             }
                         }
                     }
+                }
+            }
+
+            AnimatedVisibility(visible = !showLogs) {
+                Column {
+                    Spacer(Modifier.height(6.dp))
+                    ShareCard(connected = state is VpnState.Connected)
                 }
             }
 
@@ -246,7 +257,7 @@ private fun PowerButton(state: VpnState, enabled: Boolean, onClick: () -> Unit) 
 
     Box(
         modifier = Modifier
-            .size(190.dp)
+            .size(160.dp)
             .clickable(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
@@ -407,6 +418,90 @@ private fun LocationCard() {
     }
 }
 
+@Composable
+private fun ShareCard(connected: Boolean) {
+    val share by ShareSettings.state.collectAsStateWithLifecycle()
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    var ips by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(share.enabled, connected) {
+        if (share.enabled) ips = withContext(Dispatchers.IO) { localAddresses() }
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth().animateContentSize(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Share over hotspot", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Other phones use this VPN without any app",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = share.enabled, onCheckedChange = {
+                    ShareSettings.setEnabled(it)
+                    if (connected) {
+                        Toast.makeText(context, "Applies the next time you connect", Toast.LENGTH_SHORT).show()
+                    }
+                })
+            }
+            AnimatedVisibility(visible = share.enabled) {
+                Column(modifier = Modifier.padding(top = 10.dp)) {
+                    Text(
+                        "1. Turn on your phone's hotspot.\n" +
+                            "2. On the other phone, join that Wi-Fi, open its settings, set Proxy to Manual and enter:",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    val host = ips.firstOrNull() ?: "(turn on hotspot / Wi-Fi)"
+                    val details = "Host: $host\nPort: ${share.port}\nUser: ${share.user}\nPassword: ${share.pass}"
+                    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(10.dp)) {
+                        Text(
+                            details,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(10.dp).fillMaxWidth(),
+                        )
+                    }
+                    if (ips.size > 1) {
+                        Text(
+                            "Other addresses of this phone: " + ips.drop(1).joinToString(", "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row {
+                        TextButton(onClick = { clipboard.setText(AnnotatedString(details)) }) { Text("Copy") }
+                        TextButton(onClick = { ShareSettings.newPassword() }) { Text("New password") }
+                    }
+                    Text(
+                        "Works only while the VPN is connected. Keep the password private.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** This phone's own IPv4 addresses on Wi-Fi / hotspot networks (not the VPN or mobile data). */
+private fun localAddresses(): List<String> = try {
+    java.net.NetworkInterface.getNetworkInterfaces().toList()
+        .filter { it.isUp && !it.isLoopback && !it.name.startsWith("tun") && !it.name.startsWith("rmnet") }
+        .flatMap { it.inetAddresses.toList() }
+        .filterIsInstance<java.net.Inet4Address>()
+        .filter { it.isSiteLocalAddress }
+        .mapNotNull { it.hostAddress }
+        .filter { it != "172.19.0.1" }
+        .distinct()
+} catch (e: Exception) {
+    emptyList()
+}
+
 // ------------------------------------------------------------ Server list
 
 @Composable
@@ -550,7 +645,8 @@ private fun AddDialog(onDismiss: () -> Unit) {
                                     .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
                                     .setPrompt("Point the camera at a QR code")
                                     .setBeepEnabled(false)
-                                    .setOrientationLocked(false),
+                                    .setCaptureActivity(PortraitCaptureActivity::class.java)
+                                    .setOrientationLocked(true),
                             )
                         },
                     ) { Text("Scan QR") }
