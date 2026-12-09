@@ -14,14 +14,9 @@ import java.util.concurrent.TimeUnit
  * through the local proxy that sing-box opens on 127.0.0.1.
  */
 object Prober {
-    private val urls = listOf(
-        "https://www.gstatic.com/generate_204",
-        "https://cp.cloudflare.com/generate_204",
-    )
-
-    /** Returns the round-trip time in milliseconds, or null if nothing got through. */
-    fun probe(local: LocalProxy, timeoutMs: Long = 7000): Long? {
-        val client = OkHttpClient.Builder()
+    /** An HTTP client that sends everything through the local proxy (so it goes through the VPN server). */
+    fun clientThrough(local: LocalProxy, timeoutMs: Long): OkHttpClient =
+        OkHttpClient.Builder()
             .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", local.port)))
             .proxyAuthenticator { _, response ->
                 response.request.newBuilder()
@@ -33,6 +28,15 @@ object Prober {
             .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(false)
             .build()
+
+    private val urls = listOf(
+        "https://www.gstatic.com/generate_204",
+        "https://cp.cloudflare.com/generate_204",
+    )
+
+    /** Returns the round-trip time in milliseconds, or null if nothing got through. */
+    fun probe(local: LocalProxy, timeoutMs: Long = 7000): Long? {
+        val client = clientThrough(local, timeoutMs)
 
         for (url in urls) {
             val started = SystemClock.elapsedRealtime()

@@ -13,13 +13,23 @@ android {
         applicationId = "app.smartvpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
 
         // The sing-box library is built for these two CPU types only.
         // arm64-v8a covers virtually every phone made since ~2017.
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+    }
+
+    // A fixed key (kept in the repo) so every new build installs over the previous one.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("smartvpn.keystore")
+            storePassword = "smartvpn123"
+            keyAlias = "smartvpn"
+            keyPassword = "smartvpn123"
         }
     }
 
@@ -69,6 +79,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 
     testImplementation("junit:junit:4.13.2")
 }

@@ -11,11 +11,8 @@ import java.util.Locale
 sealed interface VpnState {
     data object Disconnected : VpnState
 
-    data class Connecting(
-        val profileName: String,
-        val attempt: Int,
-        val total: Int,
-    ) : VpnState
+    /** [step] is a short sentence about what is happening now. */
+    data class Connecting(val step: String) : VpnState
 
     data class Connected(
         val profileId: String,
@@ -26,6 +23,17 @@ sealed interface VpnState {
     data class Failed(val message: String) : VpnState
 }
 
+/** Live speed (bytes per second) and totals (bytes) since the tunnel started. */
+data class Traffic(
+    val upSpeed: Long = 0,
+    val downSpeed: Long = 0,
+    val upTotal: Long = 0,
+    val downTotal: Long = 0,
+)
+
+/** Result of the last ping test: profile id -> milliseconds, or -1 when the server did not answer. */
+data class PingResults(val ms: Map<String, Int> = emptyMap(), val testing: Boolean = false)
+
 /** Shared between the VPN service and the screen (they live in the same process). */
 object VpnStatus {
     private val _state = MutableStateFlow<VpnState>(VpnState.Disconnected)
@@ -33,6 +41,27 @@ object VpnStatus {
 
     private val _logs = MutableStateFlow<List<String>>(emptyList())
     val logs: StateFlow<List<String>> = _logs.asStateFlow()
+
+    private val _traffic = MutableStateFlow(Traffic())
+    val traffic: StateFlow<Traffic> = _traffic.asStateFlow()
+
+    private val _ip = MutableStateFlow<app.smartvpn.vpn.IpDetails?>(null)
+    val ip: StateFlow<app.smartvpn.vpn.IpDetails?> = _ip.asStateFlow()
+
+    private val _pings = MutableStateFlow(PingResults())
+    val pings: StateFlow<PingResults> = _pings.asStateFlow()
+
+    fun setTraffic(value: Traffic) {
+        _traffic.value = value
+    }
+
+    fun setIp(value: app.smartvpn.vpn.IpDetails?) {
+        _ip.value = value
+    }
+
+    fun setPings(value: PingResults) {
+        _pings.value = value
+    }
 
     fun set(newState: VpnState) {
         _state.value = newState

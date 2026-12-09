@@ -13,6 +13,15 @@ import kotlinx.serialization.json.putJsonObject
 /** Local loopback proxy that the app uses to test a profile (password protected). */
 data class LocalProxy(val port: Int, val user: String, val pass: String)
 
+/** sing-box's local control API (127.0.0.1 only, password protected). Used for ping tests, switching and traffic counters. */
+data class ClashApi(val port: Int, val secret: String)
+
+/** One server inside the multi-server engine: its sing-box tag and the outbound/endpoint JSON. */
+data class EngineServer(val tag: String, val json: JsonObject) {
+    /** WireGuard is an "endpoint" in sing-box 1.11, everything else is an "outbound". */
+    val isEndpoint: Boolean get() = (json["type"] as? JsonPrimitive)?.content == "wireguard"
+}
+
 /**
  * Builds the full sing-box configuration for one profile.
  *
@@ -113,5 +122,132 @@ object ConfigBuilder {
             }
         }
         return pretty.encodeToString(JsonObject.serializer(), root)
+    }
+
+    /**
+     * One engine holding ALL servers behind a selector called "proxy".
+     * The app can then ping every server and switch between them without restarting the tunnel.
+     */
+    fun buildMulti(
+        servers: List<EngineServer>,
+        selectedTag: String,
+        local: LocalProxy,
+        clash: ClashApi,
+        withTun: Boolean = true,
+        logLevel: String = "warn",
+    ): String {
+        require(servers.isNotEmpty()) { "no servers" }
+        val outbounds = servers.filter { !it.isEndpoint }
+        val endpoints = servers.filter { it.isEndpoint }
+        val default = servers.firstOrNull { it.tag == selectedTag }?.tag ?: servers.first().tag
+
+        val root = buildJsonObject {
+            putJsonObject("log") {
+                put("level", logLevel)
+                put("timestamp", true)
+            }
+            put("dns", dnsBlock())
+            putJsonArray("inbounds") { inboundItems(withTun, local).forEach { add(it) } }
+
+            putJsonArray("outbounds") {
+                outbounds.forEach { add(JsonObject(it.json + ("tag" to JsonPrimitive(it.tag)))) }
+                addJsonObject {
+                    put("type", "selector")
+                    put("tag", "proxy")
+                    putJsonArray("outbounds") { servers.forEach { add(it.tag) } }
+                    put("default", default)
+                    put("interrupt_exist_connections", true)
+                }
+                addJsonObject {
+                    put("type", "direct")
+                    put("tag", "direct")
+                }
+            }
+            if (endpoints.isNotEmpty()) {
+                putJsonArray("endpoints") {
+                    endpoints.forEach { add(JsonObject(it.json + ("tag" to JsonPrimitive(it.tag)))) }
+                }
+            }
+
+            put("route", routeBlock())
+            putJsonObject("experimental") {
+                putJsonObject("clash_api") {
+                    put("external_controller", "127.0.0.1:${clash.port}")
+                    put("secret", clash.secret)
+                }
+            }
+        }
+        return pretty.encodeToString(JsonObject.serializer(), root)
+    }
+
+    private fun dnsBlock(): JsonObject = buildJsonObject {
+        putJsonArray("servers") {
+            addJsonObject {
+                put("tag", "dns-remote")
+                put("address", "https://1.1.1.1/dns-query")
+                put("detour", "proxy")
+            }
+            addJsonObject {
+                put("tag", "dns-local")
+                put("address", "local")
+            }
+        }
+        putJsonArray("rules") {
+            // When sing-box itself needs a proxy server's IP, use the phone's normal DNS.
+            addJsonObject {
+                put("outbound", "any")
+                put("server", "dns-local")
+            }
+        }
+        put("final", "dns-remote")
+        put("strategy", "ipv4_only")
+    }
+
+    private fun inboundItems(withTun: Boolean, local: LocalProxy): List<JsonObject> = buildList {
+        if (withTun) {
+            add(
+                buildJsonObject {
+                    put("type", "tun")
+                    put("tag", "tun-in")
+                    putJsonArray("address") {
+                        add("172.19.0.1/28")
+                        add("fdfe:dcba:9876::1/126")
+                    }
+                    put("mtu", 9000)
+                    put("auto_route", true)
+                    put("stack", "mixed")
+                },
+            )
+        }
+        add(
+            buildJsonObject {
+                put("type", "mixed")
+                put("tag", "mixed-in")
+                put("listen", "127.0.0.1")
+                put("listen_port", local.port)
+                putJsonArray("users") {
+                    addJsonObject {
+                        put("username", local.user)
+                        put("password", local.pass)
+                    }
+                }
+            },
+        )
+    }
+
+    private fun routeBlock(): JsonObject = buildJsonObject {
+        putJsonArray("rules") {
+            addJsonObject { put("action", "sniff") }
+            addJsonObject {
+                put("protocol", "dns")
+                put("action", "hijack-dns")
+            }
+            addJsonObject {
+                put("ip_is_private", true)
+                put("outbound", "direct")
+            }
+        }
+        put("final", "proxy")
+        put("auto_detect_interface", true)
     }
 }

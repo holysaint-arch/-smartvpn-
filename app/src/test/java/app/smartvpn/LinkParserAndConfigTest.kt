@@ -1,12 +1,16 @@
 package app.smartvpn
 
+import app.smartvpn.core.ClashApi
 import app.smartvpn.core.ConfigBuilder
+import app.smartvpn.core.EngineServer
 import app.smartvpn.core.LocalProxy
 import app.smartvpn.parse.Importer
 import app.smartvpn.parse.LinkParser
 import app.smartvpn.parse.ParseException
+import app.smartvpn.parse.WireGuardParser
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -111,5 +115,80 @@ class LinkParserAndConfigTest {
             Json.parseToJsonElement(config)
             File(dir, "$name.json").writeText(config)
         }
+    }
+
+    // ------------------------------------------------------------ WireGuard
+
+    private val wgConf = """
+        [Interface]
+        PrivateKey = 4GgxRCm2D0bQmnKYC4EzTrvwXrTV8AdctVB5BoSDYWM=
+        Address = 10.8.0.2/32, fd00::2/128
+        DNS = 1.1.1.1
+        MTU = 1280
+
+        [Peer]
+        PublicKey = Zf1Uyq0JU8JrSGEn3+eHmwY4LSvBN6U3HRvB6Y0ElEk=
+        PresharedKey = 5RMTv2c9Sk7Pq1mGg1wN4V0xqDk7e6rMiZ3k1b3oH2E=
+        AllowedIPs = 0.0.0.0/0, ::/0
+        Endpoint = vpn.example.com:51820
+        PersistentKeepalive = 25
+    """.trimIndent()
+
+    @Test
+    fun parsesWireGuardConfig() {
+        val p = WireGuardParser.parseConfig(wgConf, "home")
+        assertEquals("home", p.name)
+        assertEquals("wireguard", p.protocol)
+        assertEquals("wireguard", str(p.outbound, "type"))
+        val peer = p.outbound["peers"]!!.jsonArray[0].jsonObject
+        assertEquals("vpn.example.com", str(peer, "address"))
+        assertEquals("51820", str(peer, "port"))
+        assertEquals(2, p.outbound["address"]!!.jsonArray.size)
+    }
+
+    @Test
+    fun parsesWireGuardLink() {
+        val link = "wireguard://4GgxRCm2D0bQmnKYC4EzTrvwXrTV8AdctVB5BoSDYWM%3D@1.2.3.4:51820" +
+            "?publickey=Zf1Uyq0JU8JrSGEn3%2BeHmwY4LSvBN6U3HRvB6Y0ElEk%3D&address=10.8.0.2%2F32&mtu=1280&reserved=1,2,3#wg-link"
+        val p = LinkParser.parse(link)
+        assertEquals("wg-link", p.name)
+        val peer = p.outbound["peers"]!!.jsonArray[0].jsonObject
+        assertEquals(3, peer["reserved"]!!.jsonArray.size)
+    }
+
+    @Test
+    fun importsWireGuardFileText() {
+        val outcome = Importer.fromText(wgConf)
+        assertEquals(1, outcome.profiles.size)
+        assertEquals(0, outcome.errors.size)
+    }
+
+    @Test
+    fun multiConfigPutsWireGuardInEndpoints() {
+        val servers = listOf(
+            EngineServer("s0", LinkParser.parse(vlessReality).outbound),
+            EngineServer("s1", WireGuardParser.parseConfig(wgConf).outbound),
+        )
+        val config = ConfigBuilder.buildMulti(servers, "s1", LocalProxy(20808, "u", "p"), ClashApi(20809, "sec"))
+        val root = Json.parseToJsonElement(config).jsonObject
+        assertEquals(1, root["endpoints"]!!.jsonArray.size)
+        val selector = root["outbounds"]!!.jsonArray.map { it.jsonObject }.first { str(it, "type") == "selector" }
+        assertEquals("s1", str(selector, "default"))
+        assertEquals(2, selector["outbounds"]!!.jsonArray.size)
+        assertTrue(root["experimental"]!!.jsonObject["clash_api"] != null)
+    }
+
+    /** The multi-server engine config, for the real `sing-box check` in the workflow. */
+    @Test
+    fun writesMultiSampleConfigs() {
+        val dir = File("build/test-configs").apply { mkdirs() }
+        val links = listOf(vlessReality, vlessWs, vmessLink, trojan, ss, hy2)
+        val servers = links.mapIndexed { i, l -> EngineServer("s$i", LinkParser.parse(l).outbound) } +
+            EngineServer("s${links.size}", WireGuardParser.parseConfig(wgConf).outbound)
+        val proxy = LocalProxy(20808, "u", "p")
+        val api = ClashApi(20809, "sec")
+        File(dir, "multi-all.json").writeText(ConfigBuilder.buildMulti(servers, "s0", proxy, api))
+        File(dir, "multi-headless.json").writeText(ConfigBuilder.buildMulti(servers, "s2", proxy, api, withTun = false))
+        File(dir, "wireguard-only.json").writeText(ConfigBuilder.buildMulti(servers.takeLast(1), "s6", proxy, api))
     }
 }

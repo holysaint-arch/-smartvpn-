@@ -38,8 +38,35 @@ object Importer {
         return fromText(body)
     }
 
+    /** A file the user picked: a WireGuard .conf, or a text file holding links / a subscription. */
+    suspend fun fromFile(fileName: String, text: String): Outcome {
+        if (WireGuardParser.looksLikeConfig(text)) {
+            return try {
+                val parsed = WireGuardParser.parseConfig(text, fileName.substringBeforeLast('.'))
+                Outcome(listOf(toProfile(parsed)), emptyList())
+            } catch (e: ParseException) {
+                Outcome(emptyList(), listOf("$fileName: ${e.message}"))
+            }
+        }
+        return fromInput(text)
+    }
+
+    private fun toProfile(parsed: ParsedLink) = Profile(
+        id = UUID.randomUUID().toString(),
+        name = parsed.name,
+        protocol = parsed.protocol,
+        outbound = parsed.outbound,
+    )
+
     /** Pure function (no network): text -> profiles. */
     fun fromText(text: String): Outcome {
+        if (WireGuardParser.looksLikeConfig(text)) {
+            return try {
+                Outcome(listOf(toProfile(WireGuardParser.parseConfig(text))), emptyList())
+            } catch (e: ParseException) {
+                Outcome(emptyList(), listOf(e.message ?: "bad WireGuard config"))
+            }
+        }
         val links = extractLinks(text)
         if (links.isEmpty()) {
             return Outcome(emptyList(), listOf("No supported links found"))
@@ -48,15 +75,7 @@ object Importer {
         val errors = mutableListOf<String>()
         for (link in links) {
             try {
-                val parsed = LinkParser.parse(link)
-                profiles.add(
-                    Profile(
-                        id = UUID.randomUUID().toString(),
-                        name = parsed.name,
-                        protocol = parsed.protocol,
-                        outbound = parsed.outbound,
-                    ),
-                )
+                profiles.add(toProfile(LinkParser.parse(link)))
             } catch (e: ParseException) {
                 errors.add("${link.take(24)}...: ${e.message}")
             }

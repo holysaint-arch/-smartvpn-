@@ -39,6 +39,7 @@ object LinkParser {
             "trojan" -> parseTrojan(link)
             "ss" -> parseShadowsocks(link)
             "hysteria2", "hy2" -> parseHysteria2(link)
+            "wireguard", "wg" -> WireGuardParser.parseLink(link)
             else -> throw ParseException("unsupported link type: $scheme")
         }
     }

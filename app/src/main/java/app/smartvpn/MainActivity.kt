@@ -52,6 +52,8 @@ class MainActivity : ComponentActivity() {
                 MainScreen(
                     onConnect = { profileId -> requestConnect(profileId) },
                     onDisconnect = { sendAction(SmartVpnService.ACTION_DISCONNECT) },
+                    onTest = { startVpnAction(SmartVpnService.ACTION_TEST) },
+                    onFastest = { sendAction(SmartVpnService.ACTION_FASTEST) },
                 )
             }
         }
@@ -72,6 +74,11 @@ class MainActivity : ComponentActivity() {
         val intent = Intent(this, SmartVpnService::class.java).setAction(SmartVpnService.ACTION_CONNECT)
         if (profileId != null) intent.putExtra(SmartVpnService.EXTRA_PROFILE_ID, profileId)
         ContextCompat.startForegroundService(this, intent)
+    }
+
+    /** For actions that may start the service from scratch (it then runs in the foreground). */
+    private fun startVpnAction(action: String) {
+        ContextCompat.startForegroundService(this, Intent(this, SmartVpnService::class.java).setAction(action))
     }
 
     private fun sendAction(action: String) {
