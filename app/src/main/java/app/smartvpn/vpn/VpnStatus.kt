@@ -21,6 +21,9 @@ sealed interface VpnState {
     ) : VpnState
 
     data class Failed(val message: String) : VpnState
+
+    /** The user paused the VPN from the notification. The pick and the intent to resume are kept. */
+    data object Paused : VpnState
 }
 
 /** Live speed (bytes per second) and totals (bytes) since the tunnel started. */
@@ -50,6 +53,14 @@ object VpnStatus {
 
     private val _pings = MutableStateFlow(PingResults())
     val pings: StateFlow<PingResults> = _pings.asStateFlow()
+
+    /** Set while a different config than the user's pick is in use, e.g. "Using X because Y did not answer". */
+    private val _fallbackNote = MutableStateFlow<String?>(null)
+    val fallbackNote: StateFlow<String?> = _fallbackNote.asStateFlow()
+
+    fun setFallbackNote(value: String?) {
+        _fallbackNote.value = value
+    }
 
     fun setTraffic(value: Traffic) {
         _traffic.value = value

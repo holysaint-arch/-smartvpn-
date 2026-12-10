@@ -34,6 +34,7 @@ import app.smartvpn.data.UserPrefs
 import app.smartvpn.core.NetOptions
 import app.smartvpn.data.NetworkMemory
 import app.smartvpn.data.isOpenVpn
+import app.smartvpn.data.isCisco
 import app.smartvpn.data.usableProfiles
 import app.smartvpn.data.Profile
 import app.smartvpn.data.ProfileStore
@@ -82,6 +83,8 @@ class SmartVpnService : VpnService(), PlatformInterface {
         const val ACTION_DISCONNECT = "app.smartvpn.DISCONNECT"
         const val ACTION_TEST = "app.smartvpn.TEST"
         const val ACTION_FASTEST = "app.smartvpn.FASTEST"
+        const val ACTION_PAUSE = "app.smartvpn.PAUSE"
+        const val ACTION_RESUME = "app.smartvpn.RESUME"
 
         /** Leave out (or empty) for Smart Connect; set to a profile id to use only that profile. */
         const val EXTRA_PROFILE_ID = "profile_id"
@@ -112,6 +115,10 @@ class SmartVpnService : VpnService(), PlatformInterface {
     private var tunPfd: ParcelFileDescriptor? = null
     /** Kill switch: an empty tunnel that swallows all traffic while the VPN is down. */
     private var blockPfd: ParcelFileDescriptor? = null
+
+    /** True while the user wants the VPN on (kept through network loss; cleared by Disconnect and Pause). */
+    @Volatile private var wantConnected = false
+    private var lastSelectedId: String? = null
     @Volatile
     private var local: LocalProxy? = null
     @Volatile
@@ -145,11 +152,20 @@ class SmartVpnService : VpnService(), PlatformInterface {
         when (intent?.action) {
             ACTION_CONNECT -> {
                 goForeground("Connecting...")
-                connect(intent.getStringExtra(EXTRA_PROFILE_ID)?.takeIf { it.isNotEmpty() })
+                // Without an explicit config (tile, notification) the saved pick is used, never a silent reset.
+                connect(
+                    intent.getStringExtra(EXTRA_PROFILE_ID)?.takeIf { it.isNotEmpty() }
+                        ?: UserPrefs.state.value.selectedId.takeIf { it.isNotEmpty() && ProfileStore.find(it) != null },
+                )
             }
             ACTION_DISCONNECT -> disconnect()
             ACTION_TEST -> testServers(intent.getStringArrayExtra(EXTRA_TEST_IDS)?.toSet())
             ACTION_FASTEST -> wake.trySend(Wake.RETEST)
+            ACTION_PAUSE -> pause()
+            ACTION_RESUME -> {
+                goForeground("Resuming...")
+                connect(lastSelectedId)
+            }
         }
         return START_NOT_STICKY
     }
@@ -173,20 +189,39 @@ class SmartVpnService : VpnService(), PlatformInterface {
     // ------------------------------------------------------- Connect / session
 
     private fun connect(selectedId: String?) {
+        wantConnected = true
+        lastSelectedId = selectedId
         val previous = mainJob
         mainJob = scope.launch {
             previous?.cancelAndJoin()
             withContext(Dispatchers.IO) { stopBox() }
-            runSession(selectedId)
+            sessionLoop(selectedId)
         }
     }
 
-    private fun disconnect() {
+    /** Pause: tunnel off and internet open, but the pick stays and Resume brings it back. */
+    private fun pause() {
+        wantConnected = false
         val previous = mainJob
         mainJob = scope.launch {
             previous?.cancelAndJoin()
             withContext(Dispatchers.IO) { stopBox() }
             releaseKillSwitch()
+            VpnStatus.setFallbackNote(null)
+            VpnStatus.log("Paused")
+            VpnStatus.set(VpnState.Paused)
+            updateNotification(null)
+        }
+    }
+
+    private fun disconnect() {
+        wantConnected = false
+        val previous = mainJob
+        mainJob = scope.launch {
+            previous?.cancelAndJoin()
+            withContext(Dispatchers.IO) { stopBox() }
+            releaseKillSwitch()
+            VpnStatus.setFallbackNote(null)
             VpnStatus.log("Disconnected")
             VpnStatus.set(VpnState.Disconnected)
             leaveForeground()
@@ -239,25 +274,134 @@ class SmartVpnService : VpnService(), PlatformInterface {
         }
     }
 
-    private suspend fun runSession(selectedId: String?) {
+    private enum class Outcome { LOST, CANNOT_CONNECT, CONFIG_ERROR, CANCELLED }
+
+    private fun noNetwork() = pickBestNetwork() == null
+
+    /** Suspends until a real (non-VPN) network with internet exists. No connection attempts happen meanwhile. */
+    private suspend fun awaitNetwork() {
+        if (!noNetwork()) return
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                gate.complete(Unit)
+            }
+        }
+        connectivity.registerNetworkCallback(request, callback)
+        try {
+            if (!noNetwork()) return
+            gate.await()
+            delay(1_500) // let the new network settle before connecting
+        } finally {
+            try { connectivity.unregisterNetworkCallback(callback) } catch (e: Exception) { }
+        }
+    }
+
+    /**
+     * Keeps the user's intent alive: connect, and when the connection or the internet is lost wait for the
+     * network and reconnect with growing pauses. Stops after [Backoff.MAX_ATTEMPTS] failures in a row.
+     */
+    private suspend fun sessionLoop(selectedId: String?) {
+        var everConnected = false
+        var failures = 0
+        while (currentCoroutineContext().isActive && wantConnected) {
+            if (noNetwork()) {
+                VpnStatus.log("No internet, waiting for a network")
+                VpnStatus.set(VpnState.Connecting("Waiting for the internet"))
+                updateNotification("Waiting for the internet...")
+                awaitNetwork()
+                VpnStatus.log("Network is back")
+            }
+            when (runSessionOnce(selectedId)) {
+                Outcome.CANCELLED, Outcome.CONFIG_ERROR -> return
+                Outcome.LOST -> {
+                    everConnected = true
+                    failures = 0
+                }
+                Outcome.CANNOT_CONNECT -> {
+                    if (!everConnected) {
+                        fail(
+                            if (selectedId == null) "No config worked within the time limit"
+                            else "Could not connect with this config",
+                        )
+                        return
+                    }
+                    failures++
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            if (!wantConnected) return
+            if (failures >= Backoff.MAX_ATTEMPTS) {
+                fail("Could not reconnect. Tap the eye to try again.")
+                return
+            }
+            if (UserPrefs.state.value.killSwitch) engageKillSwitch()
+            VpnStatus.set(VpnState.Connecting("Connection lost, reconnecting"))
+            updateNotification("Reconnecting...")
+            delay(Backoff.delayMs(failures))
+        }
+    }
+
+    /** One connection round for the saved pick (or Smart Connect when [selectedId] is null). */
+    private suspend fun runSessionOnce(selectedId: String?): Outcome {
         val smart = selectedId == null
         val settings = AppSettings.state.value
         val everything = ProfileStore.profiles.value
         if (everything.isEmpty()) {
-            fail("Add a server first", block = false)
-            return
+            fail("Add a config first", block = false)
+            return Outcome.CONFIG_ERROR
         }
-        // Smart Connect uses the servers switched on in Settings and the TCP/UDP choice;
-        // tapping one server uses exactly that one.
-        val pool = if (smart) usableProfiles(everything, settings) else everything.filter { it.id == selectedId }
+        val pick = if (smart) null else everything.firstOrNull { it.id == selectedId }
+        if (!smart && pick == null) {
+            fail("The selected config no longer exists. Pick another one.", block = false)
+            return Outcome.CONFIG_ERROR
+        }
+        if (pick != null && pick.isCisco) {
+            fail("Cisco configs open in Cisco Secure Client", block = false)
+            return Outcome.CONFIG_ERROR
+        }
+        // Smart Connect uses the configs switched on in Settings and the TCP/UDP choice;
+        // a picked config is used exactly as picked.
+        val pool = if (smart) usableProfiles(everything, settings) else listOf(pick!!)
         if (pool.isEmpty()) {
-            fail(if (smart) "No server matches your Settings (check the server list and TCP/UDP)" else "Server not found", block = false)
-            return
+            fail("No config matches your Settings (check the config list and TCP/UDP)", block = false)
+            return Outcome.CONFIG_ERROR
         }
-        val singboxPool = pool.filter { !it.isOpenVpn }
-        val ovpnPool = pool.filter { it.isOpenVpn }
+        VpnStatus.setFallbackNote(null)
 
         val budgetMs = if (settings.timeoutSec == 0) Long.MAX_VALUE else settings.timeoutSec * 1000L
+        val startedAt = SystemClock.elapsedRealtime()
+        val others = if (smart) emptyList() else usableProfiles(everything, settings).filter { it.id != pick!!.id }
+        val useFallback = !smart && UserPrefs.state.value.fallback && others.isNotEmpty()
+
+        // Phase 1: the pick. With a fallback available it gets half of the time limit (20 s when unlimited).
+        val phase1 = if (!useFallback) budgetMs else if (budgetMs == Long.MAX_VALUE) 20_000L else budgetMs / 2
+        runPool(pool, selectedId, smart, phase1)?.let { return it }
+
+        // Phase 2: the saved pick failed, so use the fastest other config. The pick itself is never changed.
+        if (useFallback && currentCoroutineContext().isActive) {
+            val note = "${pick!!.name} is not available. Using the fastest working config instead."
+            VpnStatus.log(note)
+            VpnStatus.setFallbackNote(note)
+            val left = if (budgetMs == Long.MAX_VALUE) Long.MAX_VALUE else maxOf(budgetMs - (SystemClock.elapsedRealtime() - startedAt), 5_000L)
+            runPool(others, null, true, left)?.let { return it }
+            VpnStatus.setFallbackNote(null)
+        }
+        withContext(Dispatchers.IO) { stopBox() }
+        return Outcome.CANNOT_CONNECT
+    }
+
+    /**
+     * Tries a group of configs until one connects or [budgetMs] runs out.
+     * Returns null when nothing connected; otherwise the outcome after the connection ended.
+     */
+    private suspend fun runPool(pool: List<Profile>, selectedId: String?, smart: Boolean, budgetMs: Long): Outcome? {
+        val singboxPool = pool.filter { !it.isOpenVpn && !it.isCisco }
+        val ovpnPool = pool.filter { it.isOpenVpn }
         val startedAt = SystemClock.elapsedRealtime()
         fun timeLeft(): Long =
             if (budgetMs == Long.MAX_VALUE) Long.MAX_VALUE else budgetMs - (SystemClock.elapsedRealtime() - startedAt)
@@ -266,32 +410,26 @@ class SmartVpnService : VpnService(), PlatformInterface {
         while (currentCoroutineContext().isActive) {
             attempt++
             val networkKey = NetworkKey.current(this)
-            VpnStatus.set(VpnState.Connecting(if (attempt == 1) "Looking for a working server" else "Trying again (round $attempt)"))
+            VpnStatus.set(VpnState.Connecting(if (attempt == 1) "Connecting" else "Trying again (round $attempt)"))
             updateNotification("Connecting...")
 
-            // 1) sing-box servers (VLESS, VMess, Trojan, Shadowsocks, Hysteria2, WireGuard)
             if (singboxPool.isNotEmpty()) {
                 val outcome = trySingbox(singboxPool, selectedId, networkKey, smart, timeLeft())
-                if (outcome == SessionEnd.CONNECTED_THEN_LOST) return
-                if (outcome == SessionEnd.CANCELLED) return
+                if (outcome == SessionEnd.CONNECTED_THEN_LOST) return Outcome.LOST
+                if (outcome == SessionEnd.CANCELLED) return Outcome.CANCELLED
             }
-            // 2) OpenVPN servers, when sing-box found nothing
             if (VpnStatus.state.value !is VpnState.Connected && ovpnPool.isNotEmpty()) {
                 val outcome = tryOpenVpn(ovpnPool, networkKey, timeLeft())
-                if (outcome == SessionEnd.CONNECTED_THEN_LOST || outcome == SessionEnd.CANCELLED) return
+                if (outcome == SessionEnd.CONNECTED_THEN_LOST) return Outcome.LOST
+                if (outcome == SessionEnd.CANCELLED) return Outcome.CANCELLED
             }
-            if (VpnStatus.state.value is VpnState.Connected) return
-
             if (timeLeft() <= 0) break
-            VpnStatus.log("No server worked, retrying")
+            VpnStatus.log("No config worked, retrying")
             delay(minOf(2000L, maxOf(timeLeft(), 200L)))
             if (timeLeft() <= 0) break
         }
-        withContext(Dispatchers.IO) { stopBox() }
-        fail(
-            if (smart) "No server worked within the time limit"
-            else "Could not connect with this server",
-        )
+        if (!currentCoroutineContext().isActive) return Outcome.CANCELLED
+        return null
     }
 
     private enum class SessionEnd { NO_SERVER, CONNECTED_THEN_LOST, CANCELLED }
@@ -341,6 +479,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
         var current = first
         var failures = 0
         var networkKey = NetworkKey.current(this)
+        releaseKillSwitch()
         wake.tryReceive()
         while (currentCoroutineContext().isActive) {
             val reason = withTimeoutOrNull(if (failures > 0) 4_000L else 25_000L) { wake.receive() }
@@ -350,7 +489,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
                 val better = chooseFastest(list, networkKey, null, 5000)
                 if (better == null) {
                     withContext(Dispatchers.IO) { stopBox() }
-                    fail("None of the servers worked")
+                    VpnStatus.log("None of the configs worked")
                     return
                 }
                 current = better
@@ -375,14 +514,14 @@ class SmartVpnService : VpnService(), PlatformInterface {
             NetworkMemory.record(networkKey, current.profile.id, false)
             if (!smart) {
                 withContext(Dispatchers.IO) { stopBox() }
-                fail("Connection lost")
+                VpnStatus.log("Connection lost")
                 return
             }
             VpnStatus.log("Connection lost on ${current.profile.name}, testing the others")
             val next = chooseFastest(list, networkKey, current, 5000)
             if (next == null) {
                 withContext(Dispatchers.IO) { stopBox() }
-                fail("None of the servers worked on this network")
+                VpnStatus.log("None of the configs worked on this network")
                 return
             }
             current = next
@@ -474,7 +613,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
             withContext(Dispatchers.IO) { engine.stop() }
             ovpn = null
             withContext(Dispatchers.IO) { stopBox() }
-            fail("Connection lost")
+            VpnStatus.log("Connection lost")
             return SessionEnd.CONNECTED_THEN_LOST
         }
         return SessionEnd.NO_SERVER
@@ -602,7 +741,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
         mainJob = scope.launch {
             previous?.cancelAndJoin()
             withContext(Dispatchers.IO) { stopBox() }
-            val all = ProfileStore.profiles.value.filter { !it.isOpenVpn && (ids == null || it.id in ids) }
+            val all = ProfileStore.profiles.value.filter { !it.isOpenVpn && !it.isCisco && (ids == null || it.id in ids) }
             if (all.isEmpty()) {
                 leaveForeground()
                 return@launch
@@ -758,14 +897,28 @@ class SmartVpnService : VpnService(), PlatformInterface {
             Intent(this, SmartVpnService::class.java).setAction(ACTION_DISCONNECT),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val fastest = PendingIntent.getService(
+        val pause = PendingIntent.getService(
             this, 2,
-            Intent(this, SmartVpnService::class.java).setAction(ACTION_FASTEST),
+            Intent(this, SmartVpnService::class.java).setAction(ACTION_PAUSE),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val connected = text == null && VpnStatus.state.value is VpnState.Connected
-        val title = if (connected) "Connected - $currentName" else "Smart VPN"
-        val body = if (connected) {
+        // Resume may start the service again if Android stopped it, so it must be allowed to run in the foreground.
+        val resume = PendingIntent.getForegroundService(
+            this, 3,
+            Intent(this, SmartVpnService::class.java).setAction(ACTION_RESUME),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val state = VpnStatus.state.value
+        val paused = state is VpnState.Paused
+        val connected = text == null && state is VpnState.Connected
+        val title = when {
+            connected -> "Connected - $currentName"
+            paused -> "Paused"
+            else -> "Smart VPN"
+        }
+        val body = if (paused) {
+            "Your selected config is kept. Tap Resume to connect again."
+        } else if (connected) {
             val t = VpnStatus.traffic.value
             val ip = VpnStatus.ip.value
             val place = if (ip != null) "${IpInfo.flag(ip.countryCode)} ${ip.country}  ${ip.ip}\n" else ""
@@ -786,7 +939,8 @@ class SmartVpnService : VpnService(), PlatformInterface {
             .setShowWhen(false)
             .setContentIntent(open)
             .addAction(0, "Disconnect", stop)
-        if (connected) builder.addAction(0, "Switch to fastest", fastest)
+        if (connected) builder.addAction(0, "Pause", pause)
+        if (paused) builder.addAction(0, "Resume", resume)
         return builder.build()
     }
 
@@ -951,6 +1105,11 @@ class SmartVpnService : VpnService(), PlatformInterface {
                 if (best == null) {
                     lastInterfaceName = null
                     listener.updateDefaultInterface("", -1, false, false)
+                    if (VpnStatus.state.value is VpnState.Connected) {
+                        VpnStatus.log("The internet connection disappeared")
+                        VpnStatus.set(VpnState.Connecting("Waiting for the internet"))
+                        wake.trySend(Wake.CHECK)
+                    }
                 } else {
                     notifyDefaultInterface(listener, best)
                 }

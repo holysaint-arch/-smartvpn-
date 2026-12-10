@@ -49,7 +49,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.widget.Toast
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import app.smartvpn.data.isCisco
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,6 +88,7 @@ fun PlansScreen(
     val settings by AppSettings.state.collectAsStateWithLifecycle()
     val prefs by UserPrefs.state.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
     var showAdd by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
     var showAll by remember { mutableStateOf(false) }
@@ -221,11 +225,32 @@ fun PlansScreen(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                item(key = "smart") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            UserPrefs.select("")
+                            if (state !is VpnState.Connecting && state !is VpnState.Connected) {
+                                Toast.makeText(context, "Smart Connect selected. Tap the eye to connect.", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                            Text("Smart Connect", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                if (prefs.selectedId.isEmpty()) "Selected  -  picks the fastest working config" else "Picks the fastest working config",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (prefs.selectedId.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
                 items(visible, key = { it.id }) { profile ->
                     val index = visible.indexOf(profile)
                     ConfigRow(
                         profile = profile,
                         isCurrent = currentId == profile.id,
+                        isPick = prefs.selectedId == profile.id,
                         enabledForSmart = profile.id !in settings.excluded,
                         ping = pings.ms[profile.id],
                         selecting = selecting,
@@ -237,7 +262,12 @@ fun PlansScreen(
                             if (selecting) {
                                 selected = if (profile.id in selected) selected - profile.id else selected + profile.id
                             } else {
-                                onConnect(profile.id)
+                                UserPrefs.select(profile.id)
+                                if (state is VpnState.Connecting || state is VpnState.Connected) {
+                                    onConnect(profile.id)
+                                } else {
+                                    Toast.makeText(context, "Selected. Tap the eye to connect.", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         },
                         onInfo = { infoFor = profile },
@@ -280,6 +310,7 @@ fun PlansScreen(
             text = { Text("This cannot be undone.") },
             confirmButton = {
                 Button(onClick = {
+                    if (prefs.selectedId in ids) UserPrefs.select("")
                     ProfileStore.removeAll(ids)
                     selected = selected - ids
                     confirmDelete = null
@@ -346,6 +377,7 @@ private fun SourceCard(
 private fun ConfigRow(
     profile: Profile,
     isCurrent: Boolean,
+    isPick: Boolean,
     enabledForSmart: Boolean,
     ping: Int?,
     selecting: Boolean,
@@ -386,10 +418,11 @@ private fun ConfigRow(
                 )
                 Text(
                     profile.protocol.uppercase() +
+                        (if (profile.isCisco) "  -  opens Cisco Secure Client" else "") +
                         (if (!enabledForSmart) "  -  off in Settings" else "") +
-                        (if (isCurrent) "  -  in use" else ""),
+                        (if (isCurrent) "  -  in use" else if (isPick) "  -  selected" else ""),
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (isCurrent) StatusGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isCurrent) StatusGreen else if (isPick) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (needsLogin) {
@@ -447,7 +480,7 @@ private fun InfoDialog(
         },
         confirmButton = {
             Row {
-                if (!profile.isOpenVpn) TextButton(onClick = onPing) { Text("Ping") }
+                if (!profile.isOpenVpn && !profile.isCisco) TextButton(onClick = onPing) { Text("Ping") }
                 TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 TextButton(onClick = onDismiss) { Text("Close") }
             }

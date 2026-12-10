@@ -99,6 +99,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.smartvpn.data.Profile
 import app.smartvpn.data.ProfileStore
+import app.smartvpn.data.UserPrefs
 import app.smartvpn.data.ShareSettings
 import app.smartvpn.parse.Importer
 import app.smartvpn.vpn.Format
@@ -125,7 +126,7 @@ fun MainScreen(
 
     BackHandler(enabled = page != "home") { page = "home" }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    Box(modifier = Modifier.fillMaxSize().background(LocalPalette.current.background)) {
         when (page) {
             "settings" -> {
                 AppBackground(strength = 0.16f)
@@ -145,10 +146,19 @@ fun MainScreen(
                 ProfileScreen(onBack = { page = "home" })
             }
             else -> HomeScreen(
-                onToggle = { if (active) onDisconnect() else onConnect(null) },
+                onToggle = {
+                    if (active) {
+                        onDisconnect()
+                    } else {
+                        // The saved pick is used; without one (or if it was deleted) Smart Connect runs.
+                        val pick = UserPrefs.state.value.selectedId
+                        onConnect(pick.takeIf { id -> id.isNotEmpty() && ProfileStore.find(id) != null })
+                    }
+                },
                 onSettings = { page = "settings" },
                 onPlans = { page = "plans" },
                 onProfile = { page = "profile" },
+                onPickServer = { page = "plans" },
             )
         }
     }

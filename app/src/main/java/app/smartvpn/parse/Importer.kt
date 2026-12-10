@@ -69,6 +69,9 @@ object Importer {
 
     /** Pure function (no network): text -> profiles. */
     fun fromText(text: String): Outcome {
+        CiscoParser.parseAll(text)?.let { r ->
+            return Outcome(r.links.map { toProfile(it) }, r.errors.ifEmpty { if (r.links.isEmpty()) listOf("No Cisco server found") else emptyList() })
+        }
         if (OvpnParser.looksLikeOvpn(text)) {
             return try {
                 Outcome(listOf(toProfile(OvpnParser.parse(text, null))), emptyList())

@@ -31,6 +31,11 @@ data class Prefs(
     val sort: SortMode = SortMode.MANUAL,
     /** "personal" or "original" (the app's own servers, not available yet). */
     val source: String = "personal",
+    val theme: AppTheme = AppTheme.HANA,
+    /** The config the user picked. Stays until they pick another; the eye connects to it. "" = none (Smart Connect). */
+    val selectedId: String = "",
+    /** When the picked config fails, connect to the fastest working one (the pick is never overwritten). */
+    val fallback: Boolean = true,
 ) {
     /** The DNS server the VPN uses. Filtering comes from DNS servers that refuse bad domains. */
     fun dnsAddress(): String {
@@ -73,6 +78,9 @@ object UserPrefs {
             ipMode = runCatching { IpMode.valueOf(p.getString("ip", "ADAPTIVE")!!) }.getOrDefault(IpMode.ADAPTIVE),
             sort = runCatching { SortMode.valueOf(p.getString("sort", "MANUAL")!!) }.getOrDefault(SortMode.MANUAL),
             source = p.getString("source", "personal") ?: "personal",
+            theme = runCatching { AppTheme.valueOf(p.getString("theme", "HANA")!!) }.getOrDefault(AppTheme.HANA),
+            selectedId = p.getString("selected", "") ?: "",
+            fallback = p.getBoolean("fallback", true),
         )
     }
 
@@ -91,8 +99,14 @@ object UserPrefs {
             .putString("ip", v.ipMode.name)
             .putString("sort", v.sort.name)
             .putString("source", v.source)
+            .putString("theme", v.theme.name)
+            .putString("selected", v.selectedId)
+            .putBoolean("fallback", v.fallback)
             .apply()
     }
+
+    /** Remembers the user's pick. Only the user (or deleting the config) changes it. */
+    fun select(id: String) = edit { it.copy(selectedId = id) }
 
     private fun prefs() =
         (appContext ?: error("UserPrefs.init() was not called"))

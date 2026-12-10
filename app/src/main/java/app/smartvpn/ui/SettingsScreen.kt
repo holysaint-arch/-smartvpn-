@@ -232,10 +232,41 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
                     }
                 }
 
+                // ---- Fallback
+                item {
+                    Section("If your pick fails", "The config you select is never replaced.") {
+                        SwitchRow(
+                            "Use the fastest config instead",
+                            "The app tells you when it connects to a different config",
+                            prefs.fallback,
+                        ) { v -> UserPrefs.edit { it.copy(fallback = v) } }
+                    }
+                }
+
                 // ---- Appearance
                 item {
-                    Section("Appearance", "More themes are coming.") {
-                        OptionRow(selected = true, label = "Orb (dark orange)", hint = "The current look", onClick = { })
+                    Section("Appearance", "The eye and the whole app follow the theme.") {
+                        app.smartvpn.data.AppTheme.entries.forEach { theme ->
+                            val pal = paletteFor(theme)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { UserPrefs.edit { it.copy(theme = theme) } }.padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = prefs.theme == theme, onClick = { UserPrefs.edit { it.copy(theme = theme) } })
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(theme.label)
+                                    Text(theme.fontName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                listOf(pal.glow, pal.glowSecondary, pal.background).forEach { c ->
+                                    Surface(
+                                        color = c,
+                                        shape = RoundedCornerShape(50),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
+                                        modifier = Modifier.padding(start = 6.dp).size(18.dp),
+                                    ) { }
+                                }
+                            }
+                        }
                     }
                 }
 

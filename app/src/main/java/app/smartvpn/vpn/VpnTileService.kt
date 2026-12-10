@@ -44,6 +44,11 @@ class VpnTileService : TileService() {
                 tile.label = "Smart VPN"
                 if (Build.VERSION.SDK_INT >= 29) tile.subtitle = "Connecting..."
             }
+            VpnState.Paused -> {
+                tile.state = Tile.STATE_INACTIVE
+                tile.label = "Smart VPN"
+                if (Build.VERSION.SDK_INT >= 29) tile.subtitle = "Paused - tap to resume"
+            }
             else -> {
                 tile.state = Tile.STATE_INACTIVE
                 tile.label = "Smart VPN"
@@ -58,6 +63,13 @@ class VpnTileService : TileService() {
         val state = VpnStatus.state.value
         if (state is VpnState.Connected || state is VpnState.Connecting) {
             startService(Intent(this, SmartVpnService::class.java).setAction(SmartVpnService.ACTION_DISCONNECT))
+            return
+        }
+        if (state == VpnState.Paused) {
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, SmartVpnService::class.java).setAction(SmartVpnService.ACTION_RESUME),
+            )
             return
         }
         if (VpnService.prepare(this) != null) {

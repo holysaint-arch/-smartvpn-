@@ -15,6 +15,8 @@ import androidx.core.content.ContextCompat
 import app.smartvpn.data.AppSettings
 import app.smartvpn.data.NetworkMemory
 import app.smartvpn.data.ProfileStore
+import app.smartvpn.data.isCisco
+import app.smartvpn.vpn.CiscoHandoff
 import app.smartvpn.data.ShareSettings
 import app.smartvpn.data.UserPrefs
 import app.smartvpn.ui.MainScreen
@@ -74,6 +76,12 @@ class MainActivity : ComponentActivity() {
 
     /** profileId == null means Smart Connect. */
     private fun requestConnect(profileId: String?) {
+        // Cisco entries cannot run inside this app: hand them to the official Cisco Secure Client.
+        val picked = profileId?.let { ProfileStore.find(it) }
+        if (picked != null && picked.isCisco) {
+            android.widget.Toast.makeText(this, CiscoHandoff.open(this, picked), android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         pendingProfileId = profileId
         val permissionIntent = VpnService.prepare(this)
         if (permissionIntent != null) {

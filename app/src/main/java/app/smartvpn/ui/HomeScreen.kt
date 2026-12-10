@@ -2,20 +2,15 @@ package app.smartvpn.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,11 +19,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -43,49 +42,57 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.smartvpn.data.Profile
 import app.smartvpn.data.ProfileStore
+import app.smartvpn.data.UserPrefs
+import app.smartvpn.data.isCisco
+import app.smartvpn.data.isOpenVpn
 import app.smartvpn.vpn.Format
 import app.smartvpn.vpn.IpDetails
 import app.smartvpn.vpn.Traffic
 import app.smartvpn.vpn.VpnState
 import app.smartvpn.vpn.VpnStatus
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.sin
 
-private val Ember = Color(0xFFFF6A00)
-private val EmberLight = Color(0xFFFFB066)
-private val Gold = Color(0xFFD9B46A)
-
-/** The ember-orange glow that fills the screen. [strength] 0 = almost dark (VPN off), 1 = fully lit. */
+/**
+ * The page background: the theme's base color with a soft glow at the top and a faint one at the bottom.
+ * [strength] 0 = almost flat (VPN off), 1 = fully lit.
+ */
 @Composable
 fun AppBackground(strength: Float, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier.fillMaxSize()) {
-        fun mix(c: Color) = lerp(Color.Black, c, strength.coerceIn(0f, 1f))
+    val palette = LocalPalette.current
+    val s = strength.coerceIn(0f, 1f)
+    Canvas(modifier = modifier.fillMaxSize().background(palette.background)) {
+        val w = size.width
+        val h = size.height
         drawRect(
-            brush = Brush.verticalGradient(
-                0.00f to mix(Color(0xFFF2620C)),
-                0.12f to mix(Color(0xFFD9480F)),
-                0.28f to mix(Color(0xFF7A1D06)),
-                0.48f to Color.Black,
-                0.74f to mix(Color(0xFF2A0803)),
-                1.00f to mix(Color(0xFFD43A06)),
+            brush = Brush.radialGradient(
+                0f to palette.backgroundGlow.copy(alpha = 0.25f + 0.65f * s),
+                1f to Color.Transparent,
+                center = Offset(w / 2f, 0f),
+                radius = w * 1.15f,
+            ),
+        )
+        drawRect(
+            brush = Brush.radialGradient(
+                0f to palette.backgroundGlow.copy(alpha = 0.10f + 0.20f * s),
+                1f to Color.Transparent,
+                center = Offset(w / 2f, h),
+                radius = w * 0.9f,
             ),
         )
     }
@@ -97,16 +104,22 @@ fun HomeScreen(
     onSettings: () -> Unit,
     onPlans: () -> Unit,
     onProfile: () -> Unit,
+    onPickServer: () -> Unit,
 ) {
+    val palette = LocalPalette.current
     val state by VpnStatus.state.collectAsStateWithLifecycle()
     val traffic by VpnStatus.traffic.collectAsStateWithLifecycle()
     val ip by VpnStatus.ip.collectAsStateWithLifecycle()
+    val pings by VpnStatus.pings.collectAsStateWithLifecycle()
+    val fallbackNote by VpnStatus.fallbackNote.collectAsStateWithLifecycle()
     val profiles by ProfileStore.profiles.collectAsStateWithLifecycle()
+    val prefs by UserPrefs.state.collectAsStateWithLifecycle()
 
     val connected = state is VpnState.Connected
     val connecting = state is VpnState.Connecting
     val active = connected || connecting
     val enabled = profiles.isNotEmpty() || active
+    val picked: Profile? = if (prefs.selectedId.isEmpty()) null else profiles.firstOrNull { it.id == prefs.selectedId }
 
     val glow by animateFloatAsState(
         if (connected) 1f else if (connecting) 0.65f else 0.30f,
@@ -128,28 +141,40 @@ fun HomeScreen(
         AppBackground(strength = glow)
 
         Column(
-            modifier = Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 26.dp),
+            modifier = Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
             StatusPill(state)
             Spacer(Modifier.weight(1f))
 
-            Orb(
-                glow = glow,
+            // Opens only once the tunnel is up; while connecting the lid just pulses.
+            GazeEye(
+                openness = if (connected) 1f else 0f,
                 connecting = connecting,
-                modifier = Modifier
-                    .size(270.dp)
-                    .clickable(
-                        enabled = enabled,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onToggle,
-                    ),
+                palette = palette,
+                enabled = enabled,
+                onClick = onToggle,
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             LocationBlock(state, ip, hasServers = profiles.isNotEmpty())
-            Spacer(Modifier.height(18.dp))
+
+            if (profiles.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                SelectedConfigCard(picked, pings.ms, onClick = onPickServer)
+                if (!fallbackNote.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        fallbackNote.orEmpty(),
+                        color = palette.glowSecondary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
 
             AnimatedVisibility(
                 visible = connected,
@@ -160,14 +185,8 @@ fun HomeScreen(
             }
 
             Spacer(Modifier.weight(1f))
-            BottomBar(
-                state = state,
-                glow = glow,
-                onPlans = onPlans,
-                onSettings = onSettings,
-                onProfile = onProfile,
-            )
-            Spacer(Modifier.height(18.dp))
+            BottomBar(onPlans = onPlans, onSettings = onSettings, onProfile = onProfile)
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
@@ -176,136 +195,80 @@ fun HomeScreen(
 
 @Composable
 private fun StatusPill(state: VpnState) {
+    val palette = LocalPalette.current
     val text = when (state) {
-        is VpnState.Connected -> "CONNECTED"
-        is VpnState.Connecting -> state.step.uppercase()
-        is VpnState.Failed -> state.message.uppercase()
-        VpnState.Disconnected -> "NOT CONNECTED"
+        is VpnState.Connected -> "Connected"
+        is VpnState.Connecting -> state.step
+        is VpnState.Failed -> state.message
+        VpnState.Paused -> "Paused"
+        VpnState.Disconnected -> "Not connected"
     }
-    Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.14f)) {
-        Text(
-            text,
-            color = Color.White,
-            fontSize = 12.sp,
-            letterSpacing = 1.6.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 22.dp, vertical = 11.dp),
-        )
+    val dot = when (state) {
+        is VpnState.Connected -> StatusGreen
+        is VpnState.Connecting -> StatusAmber
+        is VpnState.Failed -> MaterialTheme.colorScheme.error
+        VpnState.Paused -> StatusAmber
+        VpnState.Disconnected -> palette.muted
     }
-}
-
-/** The glowing sphere: dark ember when off, bright and breathing when connected. */
-@Composable
-private fun Orb(glow: Float, connecting: Boolean, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "orb")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(16_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "phase",
-    )
-    val pulse by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "pulse",
-    )
-    Canvas(modifier = modifier) {
-        val c = center
-        val scale = if (connecting) 1f + 0.035f * pulse else 1f + 0.012f * pulse * glow
-        val r = size.minDimension * 0.36f * scale
-        fun shade(color: Color) = lerp(Color(0xFF120402), color, glow.coerceIn(0f, 1f))
-
-        // outer halo
-        drawCircle(
-            brush = Brush.radialGradient(
-                0.0f to Ember.copy(alpha = 0.55f * glow),
-                0.55f to Color(0xFFB83A06).copy(alpha = 0.22f * glow),
-                1.0f to Color.Transparent,
-                center = c,
-                radius = r * 2.1f,
-            ),
-            radius = r * 2.1f,
-            center = c,
-        )
-
-        // sphere body, lit from the top left
-        val body = Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, r)) }
-        clipPath(body) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    0.00f to shade(Color(0xFFFFF0C2)),
-                    0.22f to shade(Color(0xFFFFB347)),
-                    0.50f to shade(Color(0xFFF2610C)),
-                    0.80f to shade(Color(0xFF8E2205)),
-                    1.00f to shade(Color(0xFF260802)),
-                    center = Offset(c.x - r * 0.38f, c.y - r * 0.40f),
-                    radius = r * 1.7f,
-                ),
-                radius = r,
-                center = c,
+    Surface(shape = RoundedCornerShape(50), color = palette.surface) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+            Spacer(Modifier.size(8.dp))
+            Text(
+                text,
+                color = palette.text,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 260.dp),
             )
-            // slow swirling soft patches (dark and bright)
-            for (i in 0 until 4) {
-                val a = phase * (if (i % 2 == 0) 1f else -0.8f) + i * 1.7f
-                val bc = Offset(c.x + r * 0.52f * cos(a), c.y + r * 0.46f * sin(a * 0.9f + i))
-                val dark = i % 2 == 0
-                val col = if (dark) Color(0xFF1F0602).copy(alpha = 0.60f) else EmberLight.copy(alpha = 0.40f * glow + 0.05f)
-                drawCircle(
-                    brush = Brush.radialGradient(0f to col, 1f to Color.Transparent, center = bc, radius = r * 0.62f),
-                    radius = r * 0.62f,
-                    center = bc,
-                )
-            }
         }
-        // thin rim light
-        drawCircle(
-            color = EmberLight.copy(alpha = 0.35f * glow),
-            radius = r,
-            center = c,
-            style = Stroke(width = 1.5.dp.toPx()),
-        )
     }
 }
 
 @Composable
 private fun LocationBlock(state: VpnState, ip: IpDetails?, hasServers: Boolean) {
+    val palette = LocalPalette.current
     val line1: String
     val line2: String
     when {
         state is VpnState.Connected && ip != null -> {
-            line1 = listOf(ip.country, ip.city).filter { it.isNotEmpty() }.joinToString(", ").uppercase()
+            line1 = listOf(ip.country, ip.city).filter { it.isNotEmpty() }.joinToString(", ")
             line2 = ip.ip
         }
         state is VpnState.Connected -> {
-            line1 = "LOCATING..."
+            line1 = "Finding your location"
             line2 = state.profileName
         }
         state is VpnState.Connecting -> {
-            line1 = "PLEASE WAIT"
+            line1 = "Please wait"
             line2 = ""
         }
         state is VpnState.Failed -> {
-            line1 = "COULD NOT CONNECT"
-            line2 = "Tap the glowing orb to try again"
+            line1 = "Could not connect"
+            line2 = "Tap the eye to try again"
+        }
+        state is VpnState.Paused -> {
+            line1 = "Paused"
+            line2 = "Tap the eye to resume"
         }
         hasServers -> {
-            line1 = "TAP THE ORB TO CONNECT"
-            line2 = "Smart Connect picks the fastest server"
+            line1 = "Tap the eye to connect"
+            line2 = ""
         }
         else -> {
-            line1 = "ADD A SERVER TO START"
+            line1 = "Add a server to start"
             line2 = "Open the middle button, then tap +"
         }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             line1,
-            color = Color.White,
-            fontSize = 14.sp,
-            letterSpacing = 1.4.sp,
-            fontWeight = FontWeight.Normal,
+            color = palette.text,
+            style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
             maxLines = 2,
         )
@@ -313,9 +276,8 @@ private fun LocationBlock(state: VpnState, ip: IpDetails?, hasServers: Boolean) 
             Spacer(Modifier.height(4.dp))
             Text(
                 line2,
-                color = Color.White.copy(alpha = 0.65f),
-                fontSize = 13.sp,
-                letterSpacing = 0.6.sp,
+                color = palette.muted,
+                style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
             )
@@ -323,29 +285,106 @@ private fun LocationBlock(state: VpnState, ip: IpDetails?, hasServers: Boolean) 
     }
 }
 
+/** The user's pick (or Smart Connect). Tapping it opens the plans page. */
+@Composable
+private fun SelectedConfigCard(picked: Profile?, pings: Map<String, Int>, onClick: () -> Unit) {
+    val palette = LocalPalette.current
+    val title = picked?.name ?: "Smart Connect"
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = palette.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 420.dp)
+            .semantics { contentDescription = "Selected config: $title. Opens the server list." }
+            .clickable(role = Role.Button, onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    title,
+                    color = palette.text,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (picked == null) {
+                    Text(
+                        "Picks the fastest working config",
+                        color = palette.muted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            picked.protocolLabel(),
+                            color = palette.muted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (!picked.isCisco) {
+                            PingBadge(pings[picked.id])
+                        }
+                    }
+                    if (picked.isCisco) {
+                        Text(
+                            "Opens Cisco Secure Client",
+                            color = palette.muted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+            Icon(
+                Icons.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = palette.muted,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun TrafficPanel(traffic: Traffic, history: List<Pair<Long, Long>>) {
+    val palette = LocalPalette.current
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("↓ ${Format.speed(traffic.downSpeed)}", color = Color.White, fontSize = 13.sp)
-            Text("↑ ${Format.speed(traffic.upSpeed)}", color = Ember, fontSize = 13.sp)
+            LegendText("Download ${Format.speed(traffic.downSpeed)}", palette.highlight)
+            LegendText("Upload ${Format.speed(traffic.upSpeed)}", palette.glow)
         }
-        Spacer(Modifier.height(6.dp))
-        TrafficChart(history, modifier = Modifier.fillMaxWidth().height(92.dp))
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(8.dp))
+        TrafficChart(history, palette.highlight, palette.glow, modifier = Modifier.fillMaxWidth().height(80.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
-            "Total   ↓ ${Format.bytes(traffic.downTotal)}    ↑ ${Format.bytes(traffic.upTotal)}",
-            color = Color.White.copy(alpha = 0.5f),
-            fontSize = 11.sp,
+            "Total: ${Format.bytes(traffic.downTotal)} down, ${Format.bytes(traffic.upTotal)} up",
+            color = palette.muted,
+            style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.Center,
         )
     }
 }
 
-/** Two smooth lines: download (white, gold fill) and upload (orange). */
 @Composable
-private fun TrafficChart(history: List<Pair<Long, Long>>, modifier: Modifier = Modifier) {
+private fun LegendText(text: String, dot: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+        Spacer(Modifier.size(8.dp))
+        Text(text, color = LocalPalette.current.text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** Two smooth lines: download (highlight, glow fill) and upload (glow). */
+@Composable
+private fun TrafficChart(
+    history: List<Pair<Long, Long>>,
+    downColor: Color,
+    upColor: Color,
+    modifier: Modifier = Modifier,
+) {
     Canvas(modifier = modifier) {
         val n = 60
         if (history.size < 2) return@Canvas
@@ -374,7 +413,7 @@ private fun TrafficChart(history: List<Pair<Long, Long>>, modifier: Modifier = M
         val down = line(history.map { it.first.toFloat() })
         val up = line(history.map { it.second.toFloat() })
 
-        // gold fill under the download line
+        // soft fill under the download line
         val fill = Path().apply {
             addPath(down)
             val firstX = w * (n - history.size) / (n - 1)
@@ -385,88 +424,50 @@ private fun TrafficChart(history: List<Pair<Long, Long>>, modifier: Modifier = M
         drawPath(
             fill,
             brush = Brush.verticalGradient(
-                0f to Gold.copy(alpha = 0.65f),
-                1f to Gold.copy(alpha = 0.02f),
+                0f to upColor.copy(alpha = 0.35f),
+                1f to upColor.copy(alpha = 0.02f),
             ),
         )
-        drawPath(up, color = Ember, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
-        drawPath(down, color = Color.White, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(up, color = upColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(down, color = downColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
     }
 }
 
 @Composable
 private fun BottomBar(
-    state: VpnState,
-    glow: Float,
     onPlans: () -> Unit,
     onSettings: () -> Unit,
     onProfile: () -> Unit,
 ) {
-    val connecting = state is VpnState.Connecting
-    val spin = rememberInfiniteTransition(label = "spin")
-    val angle by spin.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
-        label = "angle",
-    )
+    val palette = LocalPalette.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onSettings, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(26.dp))
+            Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = palette.muted, modifier = Modifier.size(24.dp))
         }
 
         Box(
             modifier = Modifier
-                .size(112.dp)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onPlans,
-                ),
+                .size(72.dp)
+                .clip(CircleShape)
+                .background(palette.glow)
+                .semantics { contentDescription = "Plans and servers" }
+                .clickable(role = Role.Button, onClick = onPlans),
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val c = center
-                val outer = size.minDimension / 2
-                drawCircle(color = Color.Black.copy(alpha = 0.55f), radius = outer, center = c)
-                drawCircle(color = Color.White.copy(alpha = 0.10f), radius = outer, center = c, style = Stroke(1.5.dp.toPx()))
-                val inner = outer * 0.70f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0f to Color(0xFFFFA24D),
-                        0.6f to Ember,
-                        1f to Color(0xFFC2410C),
-                        center = Offset(c.x - inner * 0.3f, c.y - inner * 0.4f),
-                        radius = inner * 1.5f,
-                    ),
-                    radius = inner,
-                    center = c,
-                )
-                if (connecting) {
-                    rotate(angle, pivot = c) {
-                        drawArc(
-                            color = Color.White.copy(alpha = 0.85f),
-                            startAngle = 0f,
-                            sweepAngle = 80f,
-                            useCenter = false,
-                            topLeft = Offset(c.x - outer * 0.86f, c.y - outer * 0.86f),
-                            size = androidx.compose.ui.geometry.Size(outer * 1.72f, outer * 1.72f),
-                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
-                        )
-                    }
-                }
-                // three stacked bars = plans and servers
-                val barW = inner * 0.80f
-                val sw = 4.dp.toPx()
-                for (dy in listOf(-0.26f, 0f, 0.26f)) {
+            // three stacked bars = plans and servers
+            Canvas(modifier = Modifier.size(28.dp)) {
+                val sw = 3.dp.toPx()
+                val gap = size.height / 3f
+                for (i in 0..2) {
+                    val y = gap * (i + 0.5f)
                     drawLine(
-                        color = Color.White,
-                        start = Offset(c.x - barW / 2, c.y + inner * dy),
-                        end = Offset(c.x + barW / 2, c.y + inner * dy),
+                        color = palette.onGlow,
+                        start = Offset(2.dp.toPx(), y),
+                        end = Offset(size.width - 2.dp.toPx(), y),
                         strokeWidth = sw,
                         cap = StrokeCap.Round,
                     )
@@ -475,7 +476,7 @@ private fun BottomBar(
         }
 
         IconButton(onClick = onProfile, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Filled.Person, contentDescription = "Profile", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(26.dp))
+            Icon(Icons.Filled.Person, contentDescription = "Profile", tint = palette.muted, modifier = Modifier.size(24.dp))
         }
     }
 }
