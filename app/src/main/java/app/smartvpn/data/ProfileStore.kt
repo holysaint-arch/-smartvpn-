@@ -55,6 +55,23 @@ object ProfileStore {
         save(_profiles.value.filterNot { it.id == id })
     }
 
+    @Synchronized
+    fun removeAll(ids: Set<String>) {
+        save(_profiles.value.filterNot { it.id in ids })
+    }
+
+    /** Moves one profile up (-1) or down (+1) in the manual order. */
+    @Synchronized
+    fun move(id: String, delta: Int) {
+        val list = _profiles.value.toMutableList()
+        val i = list.indexOfFirst { it.id == id }
+        val j = i + delta
+        if (i < 0 || j < 0 || j >= list.size) return
+        val item = list.removeAt(i)
+        list.add(j, item)
+        save(list)
+    }
+
     /** Replaces a profile's settings (used to save an OpenVPN login). */
     @Synchronized
     fun update(id: String, transform: (Profile) -> Profile) {

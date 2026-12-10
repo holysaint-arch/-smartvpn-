@@ -241,4 +241,18 @@ class LinkParserAndConfigTest {
         assertEquals(2, usableProfiles(listOf(vless, hy), Settings()).size)
         assertEquals(0, usableProfiles(listOf(vless), s).size)
     }
+
+    @Test
+    fun dnsChoiceFollowsSettings() {
+        val base = app.smartvpn.data.Prefs()
+        assertEquals("https://1.1.1.1/dns-query", base.dnsAddress())
+        assertEquals("tcp://94.140.14.14", base.copy(blockAds = true).dnsAddress())
+        assertEquals("tcp://94.140.14.15", base.copy(blockAds = true, blockAdult = true).dnsAddress())
+        assertEquals("tcp://1.1.1.2", base.copy(blockMalicious = true).dnsAddress())
+        assertEquals("tcp://8.8.8.8", base.copy(customDns = "8.8.8.8", blockAdult = true).dnsAddress())
+        assertEquals("https://dns.google/dns-query", base.copy(customDns = "https://dns.google/dns-query").dnsAddress())
+        assertTrue(app.smartvpn.data.looksLikeDns("1.1.1.1"))
+        assertTrue(app.smartvpn.data.looksLikeDns("tls://dns.example"))
+        assertTrue(!app.smartvpn.data.looksLikeDns("hello world"))
+    }
 }

@@ -1,5 +1,7 @@
 package app.smartvpn.ui
 
+import android.content.Intent
+import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -26,6 +28,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -50,7 +53,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.smartvpn.data.AppSettings
 import app.smartvpn.data.ProfileStore
+import app.smartvpn.data.IpMode
 import app.smartvpn.data.ShareSettings
+import app.smartvpn.data.UserPrefs
+import app.smartvpn.data.looksLikeDns
 import app.smartvpn.data.TransportMode
 import app.smartvpn.data.transports
 import app.smartvpn.vpn.VpnState
@@ -63,6 +69,8 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
     val settings by AppSettings.state.collectAsStateWithLifecycle()
     val profiles by ProfileStore.profiles.collectAsStateWithLifecycle()
     val state by VpnStatus.state.collectAsStateWithLifecycle()
+    val prefs by UserPrefs.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     Surface(modifier = Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color.Transparent) {
         Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
@@ -145,6 +153,92 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
                     }
                 }
 
+                // ---- Custom DNS
+                item {
+                    var dns by remember { mutableStateOf(prefs.customDns) }
+                    val valid = looksLikeDns(dns)
+                    Section("Custom DNS", "Leave empty for automatic DNS. Applies the next time you connect.") {
+                        OutlinedTextField(
+                            value = dns,
+                            onValueChange = {
+                                dns = it
+                                if (looksLikeDns(it)) UserPrefs.edit { p -> p.copy(customDns = it.trim()) }
+                            },
+                            singleLine = true,
+                            isError = !valid,
+                            label = { Text("For example 8.8.8.8 or https://dns.google/dns-query") },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (!valid) {
+                            Text("That is not an IP address or a DNS link", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        } else if (dns.isNotBlank()) {
+                            Text(
+                                "Custom DNS is on, so the blocking options below are not used.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                // ---- Blocking
+                item {
+                    Section("Protection", "Blocks by using a filtering DNS server. Apps that bring their own private DNS can get around it.") {
+                        SwitchRow("Ad blocker", "Hides most ads in apps and websites", prefs.blockAds) { v -> UserPrefs.edit { it.copy(blockAds = v) } }
+                        SwitchRow("Block trackers", "Stops known tracking and analytics domains", prefs.blockTrackers) { v -> UserPrefs.edit { it.copy(blockTrackers = v) } }
+                        SwitchRow("Block adult sites", "Uses a family-safe DNS (also blocks ads and malware)", prefs.blockAdult) { v -> UserPrefs.edit { it.copy(blockAdult = v) } }
+                        SwitchRow("Block malicious sites", "Blocks known malware and phishing domains", prefs.blockMalicious) { v -> UserPrefs.edit { it.copy(blockMalicious = v) } }
+                        Text(
+                            "Applies the next time you connect.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                // ---- Kill switch
+                item {
+                    Section("Kill switch", "If the VPN drops, block the internet instead of letting data leave unprotected.") {
+                        SwitchRow("Block traffic when the VPN fails", "Internet stays blocked until you reconnect or disconnect", prefs.killSwitch) { v ->
+                            UserPrefs.edit { it.copy(killSwitch = v) }
+                        }
+                        Text(
+                            "For the strongest protection (also between automatic retries and after a reboot) turn on Android's own " +
+                                "\"Always-on VPN\" and \"Block connections without VPN\" for Smart VPN.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = {
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Open Android Settings > Network > VPN", Toast.LENGTH_LONG).show()
+                            }
+                        }) { Text("Open Android VPN settings") }
+                    }
+                }
+
+                // ---- IP version
+                item {
+                    Section("IP version", "Which kind of internet address websites are reached with.") {
+                        IpMode.entries.forEach { mode ->
+                            OptionRow(
+                                selected = prefs.ipMode == mode,
+                                label = mode.label,
+                                hint = mode.hint,
+                                onClick = { UserPrefs.edit { it.copy(ipMode = mode) } },
+                            )
+                        }
+                    }
+                }
+
+                // ---- Appearance
+                item {
+                    Section("Appearance", "More themes are coming.") {
+                        OptionRow(selected = true, label = "Orb (dark orange)", hint = "The current look", onClick = { })
+                    }
+                }
+
                 // ---- Hotspot
                 item { ShareCard(connected = state is VpnState.Connected) }
 
@@ -180,6 +274,20 @@ private fun Section(title: String, subtitle: String, content: @Composable () -> 
             Spacer(Modifier.height(6.dp))
             content()
         }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title)
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 

@@ -16,6 +16,9 @@ data class LocalProxy(val port: Int, val user: String, val pass: String)
 /** A password-protected proxy open to the hotspot / Wi-Fi network (for other phones). */
 data class ShareProxy(val port: Int, val user: String, val pass: String)
 
+/** DNS server and IP preference chosen in Settings. */
+data class NetOptions(val dnsAddress: String = "https://1.1.1.1/dns-query", val strategy: String = "ipv4_only")
+
 /** sing-box's local control API (127.0.0.1 only, password protected). Used for ping tests, switching and traffic counters. */
 data class ClashApi(val port: Int, val secret: String)
 
@@ -139,6 +142,7 @@ object ConfigBuilder {
         withTun: Boolean = true,
         logLevel: String = "warn",
         share: ShareProxy? = null,
+        net: NetOptions = NetOptions(),
     ): String {
         require(servers.isNotEmpty()) { "no servers" }
         val outbounds = servers.filter { !it.isEndpoint }
@@ -150,7 +154,7 @@ object ConfigBuilder {
                 put("level", logLevel)
                 put("timestamp", true)
             }
-            put("dns", dnsBlock())
+            put("dns", dnsBlock(net))
             putJsonArray("inbounds") { inboundItems(withTun, local, share).forEach { add(it) } }
 
             putJsonArray("outbounds") {
@@ -184,11 +188,11 @@ object ConfigBuilder {
         return pretty.encodeToString(JsonObject.serializer(), root)
     }
 
-    private fun dnsBlock(): JsonObject = buildJsonObject {
+    private fun dnsBlock(net: NetOptions): JsonObject = buildJsonObject {
         putJsonArray("servers") {
             addJsonObject {
                 put("tag", "dns-remote")
-                put("address", "https://1.1.1.1/dns-query")
+                put("address", net.dnsAddress)
                 put("detour", "proxy")
             }
             addJsonObject {
@@ -204,7 +208,7 @@ object ConfigBuilder {
             }
         }
         put("final", "dns-remote")
-        put("strategy", "ipv4_only")
+        put("strategy", net.strategy)
     }
 
     private fun inboundItems(withTun: Boolean, local: LocalProxy, share: ShareProxy?): List<JsonObject> = buildList {

@@ -30,6 +30,8 @@ import app.smartvpn.core.LocalProxy
 import app.smartvpn.core.ShareProxy
 import app.smartvpn.data.ShareSettings
 import app.smartvpn.data.AppSettings
+import app.smartvpn.data.UserPrefs
+import app.smartvpn.core.NetOptions
 import app.smartvpn.data.NetworkMemory
 import app.smartvpn.data.isOpenVpn
 import app.smartvpn.data.usableProfiles
@@ -84,6 +86,9 @@ class SmartVpnService : VpnService(), PlatformInterface {
         /** Leave out (or empty) for Smart Connect; set to a profile id to use only that profile. */
         const val EXTRA_PROFILE_ID = "profile_id"
 
+        /** For ACTION_TEST: only ping these profile ids (leave out to ping everything). */
+        const val EXTRA_TEST_IDS = "test_ids"
+
         private const val CHANNEL_ID = "vpn_status"
         private const val NOTIFICATION_ID = 1
         private const val PROBE_TIMEOUT_MS = 6000L
@@ -105,6 +110,8 @@ class SmartVpnService : VpnService(), PlatformInterface {
     private val boxLock = Any()
     private var box: BoxService? = null
     private var tunPfd: ParcelFileDescriptor? = null
+    /** Kill switch: an empty tunnel that swallows all traffic while the VPN is down. */
+    private var blockPfd: ParcelFileDescriptor? = null
     @Volatile
     private var local: LocalProxy? = null
     @Volatile
@@ -130,6 +137,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
         NetworkMemory.init(this)
         ShareSettings.init(this)
         AppSettings.init(this)
+        UserPrefs.init(this)
         createChannel()
     }
 
@@ -140,7 +148,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
                 connect(intent.getStringExtra(EXTRA_PROFILE_ID)?.takeIf { it.isNotEmpty() })
             }
             ACTION_DISCONNECT -> disconnect()
-            ACTION_TEST -> testServers()
+            ACTION_TEST -> testServers(intent.getStringArrayExtra(EXTRA_TEST_IDS)?.toSet())
             ACTION_FASTEST -> wake.trySend(Wake.RETEST)
         }
         return START_NOT_STICKY
@@ -155,6 +163,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
     override fun onDestroy() {
         scope.coroutineContext[Job]?.cancel()
         stopBox()
+        releaseKillSwitch()
         if (VpnStatus.state.value !is VpnState.Failed) {
             VpnStatus.set(VpnState.Disconnected)
         }
@@ -177,6 +186,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
         mainJob = scope.launch {
             previous?.cancelAndJoin()
             withContext(Dispatchers.IO) { stopBox() }
+            releaseKillSwitch()
             VpnStatus.log("Disconnected")
             VpnStatus.set(VpnState.Disconnected)
             leaveForeground()
@@ -215,6 +225,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
                 selected.tag, proxy, api, withTun = withTun, logLevel = "warn",
                 share = ShareSettings.state.value.takeIf { it.enabled && withTun }
                     ?.let { ShareProxy(it.port, it.user, it.pass) },
+                net = UserPrefs.state.value.let { NetOptions(it.dnsAddress(), it.dnsStrategy()) },
             )
             val service = Libbox.newService(config, this)
             synchronized(boxLock) { box = service }
@@ -233,14 +244,14 @@ class SmartVpnService : VpnService(), PlatformInterface {
         val settings = AppSettings.state.value
         val everything = ProfileStore.profiles.value
         if (everything.isEmpty()) {
-            fail("Add a server first")
+            fail("Add a server first", block = false)
             return
         }
         // Smart Connect uses the servers switched on in Settings and the TCP/UDP choice;
         // tapping one server uses exactly that one.
         val pool = if (smart) usableProfiles(everything, settings) else everything.filter { it.id == selectedId }
         if (pool.isEmpty()) {
-            fail(if (smart) "No server matches your Settings (check the server list and TCP/UDP)" else "Server not found")
+            fail(if (smart) "No server matches your Settings (check the server list and TCP/UDP)" else "Server not found", block = false)
             return
         }
         val singboxPool = pool.filter { !it.isOpenVpn }
@@ -567,7 +578,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
     // ----------------------------------------------------- Ping test (button)
 
     /** The "Test all" button. Works while connected (on the live engine) and while disconnected (headless). */
-    private fun testServers() {
+    private fun testServers(ids: Set<String>? = null) {
         val state = VpnStatus.state.value
         if (state is VpnState.Connected) {
             if (liveTestJob?.isActive == true) return
@@ -591,7 +602,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
         mainJob = scope.launch {
             previous?.cancelAndJoin()
             withContext(Dispatchers.IO) { stopBox() }
-            val all = ProfileStore.profiles.value.filter { !it.isOpenVpn }
+            val all = ProfileStore.profiles.value.filter { !it.isOpenVpn && (ids == null || it.id in ids) }
             if (all.isEmpty()) {
                 leaveForeground()
                 return@launch
@@ -606,7 +617,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
                     val ms = all.associate { p ->
                         p.id to (list.firstOrNull { it.profile.id == p.id }?.let { result[it.tag] } ?: -1)
                     }
-                    VpnStatus.setPings(PingResults(ms, testing = false))
+                    VpnStatus.setPings(PingResults(VpnStatus.pings.value.ms + ms, testing = false))
                 }
             } catch (e: Throwable) {
                 VpnStatus.log("Test failed: ${e.message ?: e.javaClass.simpleName}")
@@ -692,10 +703,40 @@ class SmartVpnService : VpnService(), PlatformInterface {
         VpnStatus.setIp(null)
     }
 
-    private fun fail(message: String) {
+    private fun fail(message: String, block: Boolean = true) {
         VpnStatus.log(message)
         VpnStatus.set(VpnState.Failed(message))
+        if (block && UserPrefs.state.value.killSwitch) {
+            engageKillSwitch()
+            if (blockPfd != null) {
+                updateNotification("Kill switch: internet is blocked until you reconnect or disconnect")
+                return
+            }
+        }
         leaveForeground()
+    }
+
+    /** Kill switch: holds an empty VPN tunnel that drops every packet, so nothing leaks outside the VPN. */
+    private fun engageKillSwitch() {
+        if (blockPfd != null) return
+        try {
+            val builder = Builder()
+                .setSession("Smart VPN kill switch")
+                .addAddress("172.19.0.1", 30)
+                .addRoute("0.0.0.0", 0)
+                .addAddress("fdfe:dcba:9876::1", 126)
+                .addRoute("::", 0)
+            try { builder.addDisallowedApplication(packageName) } catch (e: Exception) { }
+            blockPfd = builder.establish()
+            if (blockPfd != null) VpnStatus.log("Kill switch on: traffic is blocked until you reconnect")
+        } catch (e: Exception) {
+            VpnStatus.log("Kill switch could not start: ${e.message}")
+        }
+    }
+
+    private fun releaseKillSwitch() {
+        try { blockPfd?.close() } catch (e: Exception) { }
+        blockPfd = null
     }
 
     // ----------------------------------------------------------- Notification

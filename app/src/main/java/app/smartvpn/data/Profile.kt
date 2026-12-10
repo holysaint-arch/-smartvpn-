@@ -20,4 +20,6 @@ data class Profile(
     val engine: String = "singbox",
     val outbound: JsonObject,
     val addedAt: Long = System.currentTimeMillis(),
+    /** Where it came from: QR scan, File: name, Clipboard, Pasted text. */
+    val source: String = "Imported",
 )

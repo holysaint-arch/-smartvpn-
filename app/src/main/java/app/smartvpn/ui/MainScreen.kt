@@ -115,7 +115,7 @@ import kotlinx.coroutines.withContext
 fun MainScreen(
     onConnect: (profileId: String?) -> Unit,
     onDisconnect: () -> Unit,
-    onTest: () -> Unit,
+    onTest: (Set<String>?) -> Unit,
     onFastest: () -> Unit,
     onAddTile: (() -> Unit)? = null,
 ) {
@@ -131,196 +131,34 @@ fun MainScreen(
                 AppBackground(strength = 0.16f)
                 SettingsScreen(onBack = { page = "home" }, onAddTile = onAddTile)
             }
-            "servers" -> {
+            "plans" -> {
                 AppBackground(strength = 0.16f)
-                ServersScreen(
+                PlansScreen(
                     onBack = { page = "home" },
                     onConnect = onConnect,
                     onTest = onTest,
                     onFastest = onFastest,
                 )
             }
+            "profile" -> {
+                AppBackground(strength = 0.16f)
+                ProfileScreen(onBack = { page = "home" })
+            }
             else -> HomeScreen(
                 onToggle = { if (active) onDisconnect() else onConnect(null) },
                 onSettings = { page = "settings" },
-                onServers = { page = "servers" },
+                onPlans = { page = "plans" },
+                onProfile = { page = "profile" },
             )
         }
     }
-}
-
-/** The server list: add servers, ping them, pick one. After connecting only the 5 fastest show. */
-@Composable
-private fun ServersScreen(
-    onBack: () -> Unit,
-    onConnect: (profileId: String?) -> Unit,
-    onTest: () -> Unit,
-    onFastest: () -> Unit,
-) {
-    val profiles by ProfileStore.profiles.collectAsStateWithLifecycle()
-    val state by VpnStatus.state.collectAsStateWithLifecycle()
-    val logs by VpnStatus.logs.collectAsStateWithLifecycle()
-    val pings by VpnStatus.pings.collectAsStateWithLifecycle()
-    val settings by AppSettings.state.collectAsStateWithLifecycle()
-    var showAdd by remember { mutableStateOf(false) }
-    var showLogs by remember { mutableStateOf(false) }
-    var showAll by remember { mutableStateOf(false) }
-    var loginFor by remember { mutableStateOf<Profile?>(null) }
-
-    val connected = state is VpnState.Connected
-    val sorted = remember(profiles, pings) {
-        if (pings.ms.isEmpty()) {
-            profiles
-        } else {
-            profiles.sortedBy { p -> pings.ms[p.id]?.takeIf { it > 0 } ?: Int.MAX_VALUE }
-        }
-    }
-    val visible = remember(sorted, connected, showAll, settings, state) {
-        if (connected && !showAll) {
-            val usable = sorted.filter { it.id !in settings.excluded }
-            val top = usable.take(5).toMutableList()
-            val current = (state as? VpnState.Connected)?.profileId
-            if (current != null && top.none { it.id == current }) {
-                sorted.firstOrNull { it.id == current }?.let {
-                    top.add(0, it)
-                    if (top.size > 5) top.removeAt(5)
-                }
-            }
-            top
-        } else {
-            sorted
-        }
-    }
-    val hiddenCount = profiles.size - visible.size
-
-    Column(modifier = Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = Color.White) }
-            Text(
-                if (connected && !showAll) "Top servers" else "Servers (${profiles.size})",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = { showLogs = !showLogs }) { Text(if (showLogs) "Hide log" else "Log") }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onTest, enabled = profiles.isNotEmpty() && !pings.testing) {
-                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(if (pings.testing) "Testing..." else "Test all")
-            }
-            if (connected) {
-                TextButton(onClick = onFastest) { Text("Switch to fastest") }
-            }
-            Spacer(Modifier.weight(1f))
-            FilledTonalButton(onClick = { showAdd = true }) {
-                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Add")
-            }
-        }
-        AnimatedVisibility(visible = pings.testing) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-        }
-        Spacer(Modifier.height(8.dp))
-
-        when {
-            showLogs -> LogPanel(logs, Modifier.weight(1f))
-            profiles.isEmpty() -> Text(
-                "No servers yet. Tap Add: paste a link, scan a QR code, or pick a file " +
-                    "(vless, vmess, trojan, ss, hysteria2, WireGuard .conf, OpenVPN .ovpn, or a subscription URL).",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            else -> LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(visible, key = { it.id }) { profile ->
-                    val isCurrent = (state as? VpnState.Connected)?.profileId == profile.id
-                    ProfileRow(
-                        profile = profile,
-                        isCurrent = isCurrent,
-                        enabledForSmart = profile.id !in settings.excluded,
-                        ping = pings.ms[profile.id],
-                        onUse = { onConnect(profile.id) },
-                        onDelete = { ProfileStore.remove(profile.id) },
-                        onLogin = { loginFor = profile },
-                        modifier = Modifier.animateItem(),
-                    )
-                }
-                if (connected && (hiddenCount > 0 || showAll)) {
-                    item(key = "toggle-all") {
-                        TextButton(onClick = { showAll = !showAll }, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (showAll) "Show only the top 5" else "Show all servers ($hiddenCount more)")
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (showAdd) AddDialog(onDismiss = { showAdd = false })
-    loginFor?.let { LoginDialog(it, onDismiss = { loginFor = null }) }
 }
 
 // ------------------------------------------------------------ Server list
 
-@Composable
-private fun ProfileRow(
-    profile: Profile,
-    isCurrent: Boolean,
-    enabledForSmart: Boolean,
-    ping: Int?,
-    onUse: () -> Unit,
-    onDelete: () -> Unit,
-    onLogin: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val container by animateColorAsState(
-        if (isCurrent) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
-        tween(400),
-        label = "rowColor",
-    )
-    val needsLogin = profile.isOpenVpn &&
-        (profile.outbound["needs_auth"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
-    val hasLogin = !(profile.outbound["username"] as? kotlinx.serialization.json.JsonPrimitive)?.content.isNullOrEmpty()
-    Card(
-        modifier = modifier.fillMaxWidth().clickable(onClick = onUse),
-        colors = CardDefaults.cardColors(containerColor = container),
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    profile.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabledForSmart) 1f else 0.5f),
-                )
-                Text(
-                    profile.protocol.uppercase() +
-                        (if (!enabledForSmart) "  -  off in Settings" else "") +
-                        (if (isCurrent) "  -  in use" else ""),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (isCurrent) StatusGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (needsLogin) {
-                TextButton(onClick = onLogin) { Text(if (hasLogin) "Login" else "Login needed") }
-            }
-            PingBadge(ping)
-            IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "Delete") }
-        }
-    }
-}
-
 /** Username and password for an OpenVPN server. */
 @Composable
-private fun LoginDialog(profile: Profile, onDismiss: () -> Unit) {
+internal fun LoginDialog(profile: Profile, onDismiss: () -> Unit) {
     fun current(key: String) = (profile.outbound[key] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
     var user by remember { mutableStateOf(current("username")) }
     var pass by remember { mutableStateOf(current("password")) }
@@ -360,7 +198,7 @@ private fun LoginDialog(profile: Profile, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun PingBadge(ping: Int?) {
+internal fun PingBadge(ping: Int?) {
     val (text, color) = when {
         ping == null -> return
         ping < 0 -> "timeout" to MaterialTheme.colorScheme.error
@@ -372,7 +210,7 @@ private fun PingBadge(ping: Int?) {
 }
 
 @Composable
-private fun LogPanel(logs: List<String>, modifier: Modifier) {
+internal fun LogPanel(logs: List<String>, modifier: Modifier) {
     val clipboard = LocalClipboardManager.current
     Column(modifier = modifier) {
         Row {
@@ -398,15 +236,15 @@ private fun LogPanel(logs: List<String>, modifier: Modifier) {
 // ------------------------------------------------------------- Add dialog
 
 @Composable
-private fun AddDialog(onDismiss: () -> Unit) {
+internal fun AddDialog(onDismiss: () -> Unit) {
     var text by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    fun report(outcome: Importer.Outcome) {
-        val added = ProfileStore.addAll(outcome.profiles)
+    fun report(outcome: Importer.Outcome, source: String) {
+        val added = ProfileStore.addAll(outcome.profiles.map { it.copy(source = source) })
         outcome.errors.forEach { VpnStatus.log("Import: $it") }
         val message = when {
             outcome.profiles.isEmpty() -> outcome.errors.firstOrNull() ?: "Nothing imported"
@@ -421,7 +259,7 @@ private fun AddDialog(onDismiss: () -> Unit) {
         if (content != null) {
             working = true
             scope.launch {
-                report(Importer.fromInput(content))
+                report(Importer.fromInput(content), "QR scan")
                 working = false
                 onDismiss()
             }
@@ -440,10 +278,10 @@ private fun AddDialog(onDismiss: () -> Unit) {
                         continue
                     }
                     val outcome = Importer.fromFile(name, body)
-                    all.addAll(outcome.profiles)
+                    all.addAll(outcome.profiles.map { it.copy(source = "File: $name") })
                     errors.addAll(outcome.errors)
                 }
-                report(Importer.Outcome(all, errors))
+                report(Importer.Outcome(all, errors), "File")
                 working = false
                 onDismiss()
             }
@@ -452,7 +290,7 @@ private fun AddDialog(onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = { if (!working) onDismiss() },
-        title = { Text("Add servers") },
+        title = { Text("Add configs") },
         text = {
             Column {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -474,6 +312,24 @@ private fun AddDialog(onDismiss: () -> Unit) {
                         onClick = { filePicker.launch(arrayOf("*/*")) },
                     ) { Text("Choose file") }
                 }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    enabled = !working,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val clip = clipboard.getText()?.text.orEmpty()
+                        if (clip.isBlank()) {
+                            Toast.makeText(context, "The clipboard is empty", Toast.LENGTH_SHORT).show()
+                        } else {
+                            working = true
+                            scope.launch {
+                                report(Importer.fromFile("", clip), "Clipboard")
+                                working = false
+                                onDismiss()
+                            }
+                        }
+                    },
+                ) { Text("Import from clipboard") }
                 Spacer(Modifier.height(12.dp))
                 Text(
                     "Or paste share links (one per line), a WireGuard config, or a subscription URL.",
@@ -496,7 +352,7 @@ private fun AddDialog(onDismiss: () -> Unit) {
                 onClick = {
                     working = true
                     scope.launch {
-                        report(Importer.fromFile("", text))
+                        report(Importer.fromFile("", text), "Pasted text")
                         working = false
                         onDismiss()
                     }

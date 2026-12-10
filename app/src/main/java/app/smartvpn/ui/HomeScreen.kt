@@ -29,7 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -95,7 +95,8 @@ fun AppBackground(strength: Float, modifier: Modifier = Modifier) {
 fun HomeScreen(
     onToggle: () -> Unit,
     onSettings: () -> Unit,
-    onServers: () -> Unit,
+    onPlans: () -> Unit,
+    onProfile: () -> Unit,
 ) {
     val state by VpnStatus.state.collectAsStateWithLifecycle()
     val traffic by VpnStatus.traffic.collectAsStateWithLifecycle()
@@ -162,10 +163,9 @@ fun HomeScreen(
             BottomBar(
                 state = state,
                 glow = glow,
-                enabled = enabled,
-                onToggle = onToggle,
+                onPlans = onPlans,
                 onSettings = onSettings,
-                onServers = onServers,
+                onProfile = onProfile,
             )
             Spacer(Modifier.height(18.dp))
         }
@@ -288,15 +288,15 @@ private fun LocationBlock(state: VpnState, ip: IpDetails?, hasServers: Boolean) 
         }
         state is VpnState.Failed -> {
             line1 = "COULD NOT CONNECT"
-            line2 = "Tap the button to try again"
+            line2 = "Tap the glowing orb to try again"
         }
         hasServers -> {
-            line1 = "TAP TO CONNECT"
+            line1 = "TAP THE ORB TO CONNECT"
             line2 = "Smart Connect picks the fastest server"
         }
         else -> {
             line1 = "ADD A SERVER TO START"
-            line2 = "Open the list at the bottom right"
+            line2 = "Open the middle button, then tap +"
         }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -398,10 +398,9 @@ private fun TrafficChart(history: List<Pair<Long, Long>>, modifier: Modifier = M
 private fun BottomBar(
     state: VpnState,
     glow: Float,
-    enabled: Boolean,
-    onToggle: () -> Unit,
+    onPlans: () -> Unit,
     onSettings: () -> Unit,
-    onServers: () -> Unit,
+    onProfile: () -> Unit,
 ) {
     val connecting = state is VpnState.Connecting
     val spin = rememberInfiniteTransition(label = "spin")
@@ -424,10 +423,9 @@ private fun BottomBar(
             modifier = Modifier
                 .size(112.dp)
                 .clickable(
-                    enabled = enabled,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onToggle,
+                    onClick = onPlans,
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -461,30 +459,23 @@ private fun BottomBar(
                         )
                     }
                 }
-                // power symbol
-                val ir = inner * 0.36f
+                // three stacked bars = plans and servers
+                val barW = inner * 0.80f
                 val sw = 4.dp.toPx()
-                drawArc(
-                    color = Color.White,
-                    startAngle = -55f,
-                    sweepAngle = 290f,
-                    useCenter = false,
-                    topLeft = Offset(c.x - ir, c.y - ir),
-                    size = androidx.compose.ui.geometry.Size(ir * 2, ir * 2),
-                    style = Stroke(width = sw, cap = StrokeCap.Round),
-                )
-                drawLine(
-                    color = Color.White,
-                    start = Offset(c.x, c.y - ir * 1.2f),
-                    end = Offset(c.x, c.y - ir * 0.1f),
-                    strokeWidth = sw,
-                    cap = StrokeCap.Round,
-                )
+                for (dy in listOf(-0.26f, 0f, 0.26f)) {
+                    drawLine(
+                        color = Color.White,
+                        start = Offset(c.x - barW / 2, c.y + inner * dy),
+                        end = Offset(c.x + barW / 2, c.y + inner * dy),
+                        strokeWidth = sw,
+                        cap = StrokeCap.Round,
+                    )
+                }
             }
         }
 
-        IconButton(onClick = onServers, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Filled.List, contentDescription = "Servers", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(26.dp))
+        IconButton(onClick = onProfile, modifier = Modifier.size(56.dp)) {
+            Icon(Icons.Filled.Person, contentDescription = "Profile", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(26.dp))
         }
     }
 }
