@@ -1,3 +1,7 @@
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.zip.ZipInputStream
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -103,7 +107,7 @@ val fetchOpenVpnEngine = tasks.register("fetchOpenVpnEngine") {
         }
         try {
             fun fetch(url: String): ByteArray {
-                val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                val c = URL(url).openConnection() as HttpURLConnection
                 c.connectTimeout = 30000
                 c.readTimeout = 120000
                 c.instanceFollowRedirects = true
@@ -117,7 +121,7 @@ val fetchOpenVpnEngine = tasks.register("fetchOpenVpnEngine") {
             println("Downloading OpenVPN for Android build $code")
             val apk = fetch("https://f-droid.org/repo/de.blinkt.openvpn_$code.apk")
             var copied = 0
-            java.util.zip.ZipInputStream(apk.inputStream()).use { zin ->
+            ZipInputStream(apk.inputStream()).use { zin ->
                 var e = zin.nextEntry
                 while (e != null) {
                     val parts = e.name.split("/")
