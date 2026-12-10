@@ -13,8 +13,8 @@ android {
         applicationId = "app.smartvpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
 
         // The sing-box library is built for these two CPU types only.
         // arm64-v8a covers virtually every phone made since ~2017.
@@ -53,6 +53,10 @@ android {
     }
 
     packaging {
+        // OpenVPN runs as a separate program shipped as a .so file, so it must be unpacked on install.
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
@@ -83,3 +87,55 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
 }
+
+// ---------------------------------------------------------------------------------------------
+// OpenVPN engine: download the open-source "OpenVPN for Android" release from F-Droid and copy its
+// native programs into the app (GPLv2, https://github.com/schwabe/ics-openvpn). If the download
+// fails the app still builds; only .ovpn servers will then say the engine is missing.
+// ---------------------------------------------------------------------------------------------
+val fetchOpenVpnEngine = tasks.register("fetchOpenVpnEngine") {
+    val outDir = layout.projectDirectory.dir("src/main/jniLibs").asFile
+    doLast {
+        val abis = listOf("arm64-v8a", "armeabi-v7a")
+        if (abis.all { File(outDir, "$it/libovpnexec.so").exists() }) {
+            println("OpenVPN engine already present")
+            return@doLast
+        }
+        try {
+            fun fetch(url: String): ByteArray {
+                val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 30000
+                c.readTimeout = 120000
+                c.instanceFollowRedirects = true
+                return c.inputStream.use { it.readBytes() }
+            }
+            val code = try {
+                Regex("\"suggestedVersionCode\"\\s*:\\s*(\\d+)")
+                    .find(String(fetch("https://f-droid.org/api/v1/packages/de.blinkt.openvpn")))
+                    ?.groupValues?.get(1) ?: "225"
+            } catch (e: Exception) { "225" }
+            println("Downloading OpenVPN for Android build $code")
+            val apk = fetch("https://f-droid.org/repo/de.blinkt.openvpn_$code.apk")
+            var copied = 0
+            java.util.zip.ZipInputStream(apk.inputStream()).use { zin ->
+                var e = zin.nextEntry
+                while (e != null) {
+                    val parts = e.name.split("/")
+                    if (!e.isDirectory && parts.size == 3 && parts[0] == "lib" &&
+                        parts[1] in abis && parts[2].endsWith(".so") && !parts[2].startsWith("libgojni")
+                    ) {
+                        val f = File(outDir, "${parts[1]}/${parts[2]}")
+                        f.parentFile.mkdirs()
+                        f.writeBytes(zin.readBytes())
+                        copied++
+                    }
+                    e = zin.nextEntry
+                }
+            }
+            println("OpenVPN engine: copied $copied native files")
+        } catch (e: Exception) {
+            println("WARNING: could not fetch the OpenVPN engine (${e.message}). .ovpn servers will not connect.")
+        }
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(fetchOpenVpnEngine) }
