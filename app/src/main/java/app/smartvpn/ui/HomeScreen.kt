@@ -320,7 +320,7 @@ private fun SelectedConfigCard(picked: Profile?, pings: Map<String, Int>, onClic
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            picked.protocolLabel(),
+                            picked.protocol.uppercase(),
                             color = palette.muted,
                             style = MaterialTheme.typography.bodySmall,
                         )
