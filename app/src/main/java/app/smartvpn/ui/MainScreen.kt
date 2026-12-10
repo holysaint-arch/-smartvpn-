@@ -1,6 +1,9 @@
 package app.smartvpn.ui
 
 import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -116,6 +119,44 @@ fun MainScreen(
     onFastest: () -> Unit,
     onAddTile: (() -> Unit)? = null,
 ) {
+    var page by rememberSaveable { mutableStateOf("home") }
+    val state by VpnStatus.state.collectAsStateWithLifecycle()
+    val active = state is VpnState.Connecting || state is VpnState.Connected
+
+    BackHandler(enabled = page != "home") { page = "home" }
+
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        when (page) {
+            "settings" -> {
+                AppBackground(strength = 0.16f)
+                SettingsScreen(onBack = { page = "home" }, onAddTile = onAddTile)
+            }
+            "servers" -> {
+                AppBackground(strength = 0.16f)
+                ServersScreen(
+                    onBack = { page = "home" },
+                    onConnect = onConnect,
+                    onTest = onTest,
+                    onFastest = onFastest,
+                )
+            }
+            else -> HomeScreen(
+                onToggle = { if (active) onDisconnect() else onConnect(null) },
+                onSettings = { page = "settings" },
+                onServers = { page = "servers" },
+            )
+        }
+    }
+}
+
+/** The server list: add servers, ping them, pick one. After connecting only the 5 fastest show. */
+@Composable
+private fun ServersScreen(
+    onBack: () -> Unit,
+    onConnect: (profileId: String?) -> Unit,
+    onTest: () -> Unit,
+    onFastest: () -> Unit,
+) {
     val profiles by ProfileStore.profiles.collectAsStateWithLifecycle()
     val state by VpnStatus.state.collectAsStateWithLifecycle()
     val logs by VpnStatus.logs.collectAsStateWithLifecycle()
@@ -123,19 +164,10 @@ fun MainScreen(
     val settings by AppSettings.state.collectAsStateWithLifecycle()
     var showAdd by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
-    var showSettings by rememberSaveable { mutableStateOf(false) }
     var showAll by remember { mutableStateOf(false) }
     var loginFor by remember { mutableStateOf<Profile?>(null) }
 
-    BackHandler(enabled = showSettings) { showSettings = false }
-    if (showSettings) {
-        SettingsScreen(onBack = { showSettings = false }, onAddTile = onAddTile)
-        return
-    }
-
-    val dark = isSystemInDarkTheme()
     val connected = state is VpnState.Connected
-    val active = state is VpnState.Connecting || connected
     val sorted = remember(profiles, pings) {
         if (pings.ms.isEmpty()) {
             profiles
@@ -143,14 +175,16 @@ fun MainScreen(
             profiles.sortedBy { p -> pings.ms[p.id]?.takeIf { it > 0 } ?: Int.MAX_VALUE }
         }
     }
-    // After connecting only the 5 best servers are shown (the others are one tap away).
     val visible = remember(sorted, connected, showAll, settings, state) {
         if (connected && !showAll) {
             val usable = sorted.filter { it.id !in settings.excluded }
             val top = usable.take(5).toMutableList()
             val current = (state as? VpnState.Connected)?.profileId
             if (current != null && top.none { it.id == current }) {
-                sorted.firstOrNull { it.id == current }?.let { top.add(0, it); if (top.size > 5) top.removeAt(5) }
+                sorted.firstOrNull { it.id == current }?.let {
+                    top.add(0, it)
+                    if (top.size > 5) top.removeAt(5)
+                }
             }
             top
         } else {
@@ -159,257 +193,75 @@ fun MainScreen(
     }
     val hiddenCount = profiles.size - visible.size
 
-    // The eye: opens as soon as you tap, closes when the VPN is off.
-    val openTarget = if (active) 1f else 0f
-    val open by animateFloatAsState(openTarget, tween(1100, easing = FastOutSlowInEasing), label = "eyeOpen")
-    val light by animateFloatAsState(openTarget, tween(2000, easing = FastOutSlowInEasing), label = "light")
-    val search = rememberInfiniteTransition(label = "search")
-    val lookPhase by search.animateFloat(
-        initialValue = -1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "look",
-    )
-    val look = if (state is VpnState.Connecting) lookPhase else 0f
-
-    var rootPos by remember { mutableStateOf(Offset.Zero) }
-    var eyeCenter by remember { mutableStateOf(Offset.Zero) }
-
-    Surface(
-        modifier = Modifier.fillMaxSize().onGloballyPositioned { rootPos = it.positionInWindow() },
-        color = MaterialTheme.colorScheme.background,
-    ) {
-        LightBackdrop(open = light, center = eyeCenter, dark = dark)
-
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { showSettings = true }) {
-                    Icon(Icons.Filled.Settings, contentDescription = "Settings")
-                }
-                Text(
-                    "Smart VPN",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f).padding(start = 4.dp),
-                )
-                TextButton(onClick = { showLogs = !showLogs }) { Text(if (showLogs) "Hide log" else "Log") }
-            }
-
-            AnimatedVisibility(visible = !showLogs) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    Box(
-                        modifier = Modifier
-                            .padding(vertical = 8.dp)
-                            .size(width = 260.dp, height = 150.dp)
-                            .onGloballyPositioned {
-                                val p = it.positionInWindow()
-                                eyeCenter = Offset(
-                                    p.x - rootPos.x + it.size.width / 2f,
-                                    p.y - rootPos.y + it.size.height / 2f,
-                                )
-                            }
-                            .clickable(
-                                enabled = profiles.isNotEmpty() || active,
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { if (active) onDisconnect() else onConnect(null) },
-                    ) {
-                        EyeButton(open = open, look = look, dark = dark, modifier = Modifier.fillMaxSize())
-                    }
-                    StatusText(state, hasServers = profiles.isNotEmpty())
-                    Spacer(Modifier.height(10.dp))
-                    AnimatedVisibility(
-                        visible = connected,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically(),
-                    ) {
-                        Column {
-                            StatsCard()
-                            Spacer(Modifier.height(8.dp))
-                            LocationCard()
-                            Spacer(Modifier.height(4.dp))
-                            TextButton(onClick = onFastest, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                                Text("Switch to fastest now")
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (connected && !showAll) "Top servers" else "Servers (${profiles.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onTest, enabled = profiles.isNotEmpty() && !pings.testing) {
-                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (pings.testing) "Testing..." else "Test all")
-                }
-                FilledTonalButton(onClick = { showAdd = true }) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add")
-                }
-            }
-            AnimatedVisibility(visible = pings.testing) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-            }
-            Spacer(Modifier.height(8.dp))
-
-            when {
-                showLogs -> LogPanel(logs, Modifier.weight(1f))
-                profiles.isEmpty() -> Text(
-                    "No servers yet. Tap Add: paste a link, scan a QR code, or pick a file " +
-                        "(vless, vmess, trojan, ss, hysteria2, WireGuard .conf, OpenVPN .ovpn, or a subscription URL).",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-                else -> LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(visible, key = { it.id }) { profile ->
-                        val isCurrent = (state as? VpnState.Connected)?.profileId == profile.id
-                        ProfileRow(
-                            profile = profile,
-                            isCurrent = isCurrent,
-                            enabledForSmart = profile.id !in settings.excluded,
-                            ping = pings.ms[profile.id],
-                            onUse = { onConnect(profile.id) },
-                            onDelete = { ProfileStore.remove(profile.id) },
-                            onLogin = { loginFor = profile },
-                            modifier = Modifier.animateItem(),
-                        )
-                    }
-                    if (connected && (hiddenCount > 0 || showAll)) {
-                        item(key = "toggle-all") {
-                            TextButton(onClick = { showAll = !showAll }, modifier = Modifier.fillMaxWidth()) {
-                                Text(if (showAll) "Show only the top 5" else "Show all servers ($hiddenCount more)")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (showAdd) {
-        AddDialog(onDismiss = { showAdd = false })
-    }
-    loginFor?.let { LoginDialog(it, onDismiss = { loginFor = null }) }
-}
-
-@Composable
-private fun StatusText(state: VpnState, hasServers: Boolean) {
-    val title: String
-    val subtitle: String
-    val color: Color
-    when (state) {
-        is VpnState.Disconnected -> {
-            title = "Not connected"
-            subtitle = if (hasServers) "Tap the button: Smart Connect picks the fastest server" else "Add a server to start"
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        }
-        is VpnState.Connecting -> {
-            title = "Connecting"
-            subtitle = state.step
-            color = StatusAmber
-        }
-        is VpnState.Connected -> {
-            title = "Connected"
-            subtitle = "${state.profileName}  -  ${state.latencyMs} ms"
-            color = StatusGreen
-        }
-        is VpnState.Failed -> {
-            title = "Not connected"
-            subtitle = state.message
-            color = MaterialTheme.colorScheme.error
-        }
-    }
-    AnimatedContent(
-        targetState = title to subtitle,
-        transitionSpec = {
-            (slideInVertically { it / 3 } + fadeIn(tween(250))) togetherWith fadeOut(tween(150))
-        },
-        label = "status",
-    ) { (t, s) ->
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(t, style = MaterialTheme.typography.titleLarge, color = color, fontWeight = FontWeight.SemiBold)
+    Column(modifier = Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = Color.White) }
             Text(
-                s,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
+                if (connected && !showAll) "Top servers" else "Servers (${profiles.size})",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f),
             )
+            TextButton(onClick = { showLogs = !showLogs }) { Text(if (showLogs) "Hide log" else "Log") }
         }
-    }
-}
-
-@Composable
-private fun StatsCard() {
-    val traffic by VpnStatus.traffic.collectAsStateWithLifecycle()
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            Stat("Download", Format.speed(traffic.downSpeed), "Total " + Format.bytes(traffic.downTotal), Modifier.weight(1f))
-            Stat("Upload", Format.speed(traffic.upSpeed), "Total " + Format.bytes(traffic.upTotal), Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onTest, enabled = profiles.isNotEmpty() && !pings.testing) {
+                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (pings.testing) "Testing..." else "Test all")
+            }
+            if (connected) {
+                TextButton(onClick = onFastest) { Text("Switch to fastest") }
+            }
+            Spacer(Modifier.weight(1f))
+            FilledTonalButton(onClick = { showAdd = true }) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Add")
+            }
         }
-    }
-}
+        AnimatedVisibility(visible = pings.testing) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+        }
+        Spacer(Modifier.height(8.dp))
 
-@Composable
-private fun Stat(label: String, speed: String, total: String, modifier: Modifier) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(speed, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text(total, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun LocationCard() {
-    val ip by VpnStatus.ip.collectAsStateWithLifecycle()
-    Card(
-        modifier = Modifier.fillMaxWidth().animateContentSize(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            AnimatedContent(targetState = ip, label = "ip", modifier = Modifier.weight(1f)) { details ->
-                if (details == null) {
-                    Text(
-                        "Finding your VPN location...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        when {
+            showLogs -> LogPanel(logs, Modifier.weight(1f))
+            profiles.isEmpty() -> Text(
+                "No servers yet. Tap Add: paste a link, scan a QR code, or pick a file " +
+                    "(vless, vmess, trojan, ss, hysteria2, WireGuard .conf, OpenVPN .ovpn, or a subscription URL).",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            else -> LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(visible, key = { it.id }) { profile ->
+                    val isCurrent = (state as? VpnState.Connected)?.profileId == profile.id
+                    ProfileRow(
+                        profile = profile,
+                        isCurrent = isCurrent,
+                        enabledForSmart = profile.id !in settings.excluded,
+                        ping = pings.ms[profile.id],
+                        onUse = { onConnect(profile.id) },
+                        onDelete = { ProfileStore.remove(profile.id) },
+                        onLogin = { loginFor = profile },
+                        modifier = Modifier.animateItem(),
                     )
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(IpInfo.flag(details.countryCode).ifEmpty { "?" }, fontSize = 28.sp)
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                listOf(details.country, details.city).filter { it.isNotEmpty() }.joinToString(", "),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                listOf(details.ip, details.isp).filter { it.isNotEmpty() }.joinToString("  -  "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                }
+                if (connected && (hiddenCount > 0 || showAll)) {
+                    item(key = "toggle-all") {
+                        TextButton(onClick = { showAll = !showAll }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (showAll) "Show only the top 5" else "Show all servers ($hiddenCount more)")
                         }
                     }
                 }
             }
         }
     }
+
+    if (showAdd) AddDialog(onDismiss = { showAdd = false })
+    loginFor?.let { LoginDialog(it, onDismiss = { loginFor = null }) }
 }
 
 // ------------------------------------------------------------ Server list
