@@ -161,41 +161,63 @@ private fun DrawScope.drawLiquidGlass(
             center = c,
         )
 
-        // Irregular flowing filaments; deliberately organic, never a regular radial ring.
-        for (i in 0 until 8) {
-            val a = phase * (if (i % 2 == 0) 0.16f else -0.12f) + i * 0.79f
-            val rx = coreRadius * (0.38f + (i % 3) * 0.105f)
-            val ry = coreRadius * (0.27f + (i % 4) * 0.075f)
-            val path = Path()
-            for (step in 0..36) {
-                val t = step / 36f
-                val angle = t * (2f * PI.toFloat()) + a
-                val distortion = 1f + 0.12f * sin(angle * (2.1f + i * 0.11f) + phase * 0.42f)
-                val x = c.x + cos(angle) * rx * distortion
-                val y = c.y + sin(angle) * ry * distortion
-                if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        // Asymmetric molten folds. Each ribbon bends through the core like a viscous
+        // current; their paths are intentionally offset and irregular rather than concentric.
+        for (i in 0..3) {
+            val drift = phase * (if (i % 2 == 0) 0.10f else -0.075f)
+            val offsetX = sin(drift + i * 1.7f) * coreRadius * 0.12f
+            val offsetY = cos(drift * 0.8f + i) * coreRadius * 0.10f
+            val ribbon = Path().apply {
+                moveTo(c.x - coreRadius * 0.82f + offsetX, c.y - coreRadius * (0.38f - i * 0.06f) + offsetY)
+                cubicTo(
+                    c.x - coreRadius * 0.30f, c.y - coreRadius * (0.88f - i * 0.08f) + offsetY,
+                    c.x + coreRadius * 0.10f, c.y - coreRadius * (0.10f + i * 0.10f),
+                    c.x + coreRadius * 0.80f - offsetX, c.y - coreRadius * (0.50f - i * 0.04f),
+                )
+                cubicTo(
+                    c.x + coreRadius * 0.42f, c.y + coreRadius * (0.12f + i * 0.12f),
+                    c.x - coreRadius * 0.08f, c.y + coreRadius * (0.78f - i * 0.08f) + offsetY,
+                    c.x - coreRadius * 0.82f + offsetX, c.y + coreRadius * (0.24f + i * 0.06f),
+                )
+                close()
             }
-            path.close()
             drawPath(
-                path,
-                color = if (i % 3 == 0) hot.copy(alpha = 0.48f * pulse) else molten.copy(alpha = 0.34f * pulse),
-                style = Stroke(width = side * 0.009f, cap = StrokeCap.Round),
+                ribbon,
+                brush = Brush.linearGradient(
+                    0f to hot.copy(alpha = (0.18f + 0.10f * pulse)),
+                    0.42f to molten.copy(alpha = (0.62f * pulse)),
+                    1f to deep.copy(alpha = 0.22f * pulse),
+                    start = Offset(c.x - coreRadius, c.y - coreRadius),
+                    end = Offset(c.x + coreRadius, c.y + coreRadius),
+                ),
+            )
+            drawPath(
+                ribbon,
+                color = hot.copy(alpha = 0.30f * pulse),
+                style = Stroke(width = side * 0.006f, cap = StrokeCap.Round),
             )
         }
 
-        // Two bright, broken currents across the core.
-        for (i in 0..2) {
-            val y = c.y + (i - 1) * coreRadius * 0.27f + sin(phase + i) * coreRadius * 0.06f
-            val current = Path().apply {
-                moveTo(c.x - coreRadius * 0.72f, y + coreRadius * 0.18f)
-                cubicTo(
-                    c.x - coreRadius * 0.25f, y - coreRadius * 0.42f,
-                    c.x + coreRadius * 0.12f, y + coreRadius * 0.39f,
-                    c.x + coreRadius * 0.73f, y - coreRadius * 0.12f,
-                )
-            }
-            drawPath(current, color = hot.copy(alpha = (0.30f + 0.18f * pulse)), style = Stroke(width = side * 0.012f, cap = StrokeCap.Round))
+        // Broken liquid highlights follow different curves, creating layered flow rather
+        // than repeated horizontal bands.
+        val currentOne = Path().apply {
+            moveTo(c.x - coreRadius * 0.78f, c.y + coreRadius * 0.12f)
+            cubicTo(
+                c.x - coreRadius * 0.38f, c.y - coreRadius * 0.52f,
+                c.x + coreRadius * 0.02f, c.y + coreRadius * 0.48f,
+                c.x + coreRadius * 0.72f, c.y - coreRadius * 0.22f,
+            )
         }
+        val currentTwo = Path().apply {
+            moveTo(c.x - coreRadius * 0.62f, c.y - coreRadius * 0.54f)
+            cubicTo(
+                c.x - coreRadius * 0.12f, c.y - coreRadius * 0.08f,
+                c.x + coreRadius * 0.22f, c.y - coreRadius * 0.72f,
+                c.x + coreRadius * 0.66f, c.y - coreRadius * 0.34f,
+            )
+        }
+        drawPath(currentOne, color = hot.copy(alpha = 0.52f * pulse), style = Stroke(width = side * 0.010f, cap = StrokeCap.Round))
+        drawPath(currentTwo, color = Color.White.copy(alpha = 0.20f * pulse), style = Stroke(width = side * 0.004f, cap = StrokeCap.Round))
 
         // Hot nucleus, intentionally small so the core retains depth rather than becoming a flat disc.
         drawCircle(
