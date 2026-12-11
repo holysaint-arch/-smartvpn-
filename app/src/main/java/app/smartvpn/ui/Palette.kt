@@ -143,8 +143,12 @@ private fun bundledFontNames(context: Context): Set<String> = try {
 /** True when at least one Neue Montreal file is bundled. Without it the app really is using the system font. */
 fun fontAvailable(context: Context): Boolean {
     val present = bundledFontNames(context)
-    return NEUE_MONTREAL_FILES.any { "${it.first}.ttf" in present }
+    return NEUE_MONTREAL_FILES.any { fontFileName(it.first, present) != null }
 }
+
+/** The bundled file for [name]: .otf or .ttf, whichever exists. */
+private fun fontFileName(name: String, present: Set<String>): String? =
+    listOf("$name.otf", "$name.ttf").firstOrNull { it in present }
 
 /**
  * The app font family. [systemFont] = true gives the phone's own font. Otherwise Neue Montreal is used;
@@ -154,7 +158,7 @@ fun fontsFor(context: Context, systemFont: Boolean): FontFamily =
     if (systemFont) FontFamily.Default else loadFonts(context, NEUE_MONTREAL_FILES, FontFamily.Default)
 
 /**
- * Builds a family from assets/fonts/<name>.ttf for every name that exists and loads.
+ * Builds a family from assets/fonts/<name>.otf or .ttf for every name that exists and loads.
  * Missing or unreadable files are skipped; with none left, [fallback] is returned.
  */
 @OptIn(ExperimentalTextApi::class)
@@ -162,8 +166,7 @@ fun loadFonts(context: Context, names: List<Pair<String, FontWeight>>, fallback:
     val present = bundledFontNames(context)
     val found = ArrayList<Font>()
     for ((name, weight) in names) {
-        val file = "$name.ttf"
-        if (file !in present) continue
+        val file = fontFileName(name, present) ?: continue
         try {
             // Throws when the file is corrupt, so a bad font cannot crash later while drawing text.
             Typeface.createFromAsset(context.assets, "fonts/$file")
