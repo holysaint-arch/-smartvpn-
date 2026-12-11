@@ -125,39 +125,14 @@ fun paletteFor(theme: AppTheme): Palette = when (theme) {
 
 // ------------------------------------------------------------------ Fonts
 
-/** Name shown in the theme picker. */
-val AppTheme.fontName: String
-    get() = when (this) {
-        AppTheme.HANA, AppTheme.AYTAN -> "Neue Montreal"
-        AppTheme.SHAPA -> "Helvetica Neue"
-        AppTheme.SARA -> "Urbanist"
-    }
+/** Neue Montreal is the app font. Its three weights are looked for in assets/fonts/ (see the README there). */
+const val APP_FONT_NAME = "Neue Montreal"
 
-/** SARA's Urbanist has only Regular and Medium, so its headings must not ask for SemiBold. */
-val AppTheme.headingWeight: FontWeight
-    get() = if (this == AppTheme.SARA) FontWeight.Medium else FontWeight.SemiBold
-
-/**
- * Font files the theme looks for in assets/fonts/ (see the README there):
- * NeueMontreal-{Regular,Medium,SemiBold}.ttf, HelveticaNeue-{Regular,Medium,SemiBold}.ttf,
- * Urbanist-{Regular,Medium}.ttf.
- */
-private fun fontFilesFor(theme: AppTheme): List<Pair<String, FontWeight>> = when (theme) {
-    AppTheme.HANA, AppTheme.AYTAN -> listOf(
-        "NeueMontreal-Regular" to FontWeight.Normal,
-        "NeueMontreal-Medium" to FontWeight.Medium,
-        "NeueMontreal-SemiBold" to FontWeight.SemiBold,
-    )
-    AppTheme.SHAPA -> listOf(
-        "HelveticaNeue-Regular" to FontWeight.Normal,
-        "HelveticaNeue-Medium" to FontWeight.Medium,
-        "HelveticaNeue-SemiBold" to FontWeight.SemiBold,
-    )
-    AppTheme.SARA -> listOf(
-        "Urbanist-Regular" to FontWeight.Normal,
-        "Urbanist-Medium" to FontWeight.Medium,
-    )
-}
+private val NEUE_MONTREAL_FILES = listOf(
+    "NeueMontreal-Regular" to FontWeight.Normal,
+    "NeueMontreal-Medium" to FontWeight.Medium,
+    "NeueMontreal-SemiBold" to FontWeight.SemiBold,
+)
 
 private fun bundledFontNames(context: Context): Set<String> = try {
     context.assets.list("fonts")?.toSet() ?: emptySet()
@@ -165,15 +140,18 @@ private fun bundledFontNames(context: Context): Set<String> = try {
     emptySet()
 }
 
-/** True when at least one font file of the theme is bundled. */
-fun fontAvailable(context: Context, theme: AppTheme): Boolean {
+/** True when at least one Neue Montreal file is bundled. Without it the app really is using the system font. */
+fun fontAvailable(context: Context): Boolean {
     val present = bundledFontNames(context)
-    return fontFilesFor(theme).any { "${it.first}.ttf" in present }
+    return NEUE_MONTREAL_FILES.any { "${it.first}.ttf" in present }
 }
 
-/** The theme's font family: bundled files when present, otherwise the system font. */
-fun fontsFor(context: Context, theme: AppTheme): FontFamily =
-    loadFonts(context, fontFilesFor(theme), FontFamily.SansSerif)
+/**
+ * The app font family. [systemFont] = true gives the phone's own font. Otherwise Neue Montreal is used;
+ * when its files are not bundled, the system font is used and [fontAvailable] says so (the Settings screen shows it).
+ */
+fun fontsFor(context: Context, systemFont: Boolean): FontFamily =
+    if (systemFont) FontFamily.Default else loadFonts(context, NEUE_MONTREAL_FILES, FontFamily.Default)
 
 /**
  * Builds a family from assets/fonts/<name>.ttf for every name that exists and loads.

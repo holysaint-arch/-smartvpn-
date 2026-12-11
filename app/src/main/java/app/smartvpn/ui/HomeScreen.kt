@@ -102,7 +102,6 @@ fun AppBackground(strength: Float, modifier: Modifier = Modifier) {
 fun HomeScreen(
     onToggle: () -> Unit,
     onSettings: () -> Unit,
-    onPlans: () -> Unit,
     onProfile: () -> Unit,
     onPickServer: () -> Unit,
 ) {
@@ -185,7 +184,7 @@ fun HomeScreen(
             }
 
             Spacer(Modifier.weight(1f))
-            BottomBar(onPlans = onPlans, onSettings = onSettings, onProfile = onProfile)
+            BottomBar(onSettings = onSettings, onProfile = onProfile)
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -435,7 +434,6 @@ private fun TrafficChart(
 
 @Composable
 private fun BottomBar(
-    onPlans: () -> Unit,
     onSettings: () -> Unit,
     onProfile: () -> Unit,
 ) {
@@ -447,32 +445,6 @@ private fun BottomBar(
     ) {
         IconButton(onClick = onSettings, modifier = Modifier.size(56.dp)) {
             Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = palette.muted, modifier = Modifier.size(24.dp))
-        }
-
-        Box(
-            modifier = Modifier
-                .size(72.dp)
-                .clip(CircleShape)
-                .background(palette.glow)
-                .semantics { contentDescription = "Plans and servers" }
-                .clickable(role = Role.Button, onClick = onPlans),
-            contentAlignment = Alignment.Center,
-        ) {
-            // three stacked bars = plans and servers
-            Canvas(modifier = Modifier.size(28.dp)) {
-                val sw = 3.dp.toPx()
-                val gap = size.height / 3f
-                for (i in 0..2) {
-                    val y = gap * (i + 0.5f)
-                    drawLine(
-                        color = palette.onGlow,
-                        start = Offset(2.dp.toPx(), y),
-                        end = Offset(size.width - 2.dp.toPx(), y),
-                        strokeWidth = sw,
-                        cap = StrokeCap.Round,
-                    )
-                }
-            }
         }
 
         IconButton(onClick = onProfile, modifier = Modifier.size(56.dp)) {

@@ -860,7 +860,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
         if (blockPfd != null) return
         try {
             val builder = Builder()
-                .setSession("Smart VPN kill switch")
+                .setSession("ETERNAL kill switch")
                 .addAddress("172.19.0.1", 30)
                 .addRoute("0.0.0.0", 0)
                 .addAddress("fdfe:dcba:9876::1", 126)
@@ -914,7 +914,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
         val title = when {
             connected -> "Connected - $currentName"
             paused -> "Paused"
-            else -> "Smart VPN"
+            else -> "ETERNAL"
         }
         val body = if (paused) {
             "Your selected config is kept. Tap Resume to connect again."
@@ -977,7 +977,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
         if (prepare(this) != null) throw Exception("android: VPN permission is missing")
 
         val builder = Builder()
-            .setSession("Smart VPN")
+            .setSession("ETERNAL")
             .setMtu(options.getMTU())
 
         var hasV4 = false

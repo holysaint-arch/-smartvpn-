@@ -13,7 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** The Smart VPN button in the Android quick-settings panel (swipe down). Tap = Smart Connect / Disconnect. */
+/** The ETERNAL button in the Android quick-settings panel (swipe down). Tap = Smart Connect / Disconnect. */
 class VpnTileService : TileService() {
 
     private val scope = CoroutineScope(Dispatchers.Main)
@@ -36,22 +36,22 @@ class VpnTileService : TileService() {
         when (state) {
             is VpnState.Connected -> {
                 tile.state = Tile.STATE_ACTIVE
-                tile.label = "Smart VPN"
+                tile.label = "ETERNAL"
                 if (Build.VERSION.SDK_INT >= 29) tile.subtitle = state.profileName
             }
             is VpnState.Connecting -> {
                 tile.state = Tile.STATE_ACTIVE
-                tile.label = "Smart VPN"
+                tile.label = "ETERNAL"
                 if (Build.VERSION.SDK_INT >= 29) tile.subtitle = "Connecting..."
             }
             VpnState.Paused -> {
                 tile.state = Tile.STATE_INACTIVE
-                tile.label = "Smart VPN"
+                tile.label = "ETERNAL"
                 if (Build.VERSION.SDK_INT >= 29) tile.subtitle = "Paused - tap to resume"
             }
             else -> {
                 tile.state = Tile.STATE_INACTIVE
-                tile.label = "Smart VPN"
+                tile.label = "ETERNAL"
                 if (Build.VERSION.SDK_INT >= 29) tile.subtitle = "Tap to connect"
             }
         }

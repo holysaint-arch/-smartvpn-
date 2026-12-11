@@ -104,13 +104,13 @@ class MainActivity : ComponentActivity() {
         ContextCompat.startForegroundService(this, intent)
     }
 
-    /** Asks Android to add the Smart VPN button to the quick-settings panel (Android 13+). */
+    /** Asks Android to add the ETERNAL button to the quick-settings panel (Android 13+). */
     private fun addTile() {
         if (Build.VERSION.SDK_INT < 33) return
         val manager = getSystemService(android.app.StatusBarManager::class.java)
         manager.requestAddTileService(
             android.content.ComponentName(this, app.smartvpn.vpn.VpnTileService::class.java),
-            "Smart VPN",
+            "ETERNAL",
             android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_notify),
             mainExecutor,
         ) { }

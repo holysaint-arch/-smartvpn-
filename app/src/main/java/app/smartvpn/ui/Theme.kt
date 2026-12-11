@@ -25,10 +25,10 @@ fun SmartVpnTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val theme = prefs.theme
 
-    // One font family per theme, kept while the theme stays the same.
-    val fonts = remember(theme) { fontsFor(context, theme) }
+    // One font family for the whole app, rebuilt only when the font choice changes.
+    val fonts = remember(prefs.systemFont) { fontsFor(context, prefs.systemFont) }
     val palette = remember(theme, fonts) { paletteFor(theme).copy(fonts = fonts) }
-    val typography = remember(palette) { typographyFor(fonts, theme.headingWeight) }
+    val typography = remember(palette) { typographyFor(fonts, androidx.compose.ui.text.font.FontWeight.SemiBold) }
 
     val scheme = remember(palette) {
         darkColorScheme(

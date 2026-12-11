@@ -87,6 +87,47 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // ---- Appearance (first: themes, then font)
+                item {
+                    Section("Themes", "The eye and the whole app follow the theme. Changes apply at once.") {
+                        app.smartvpn.data.AppTheme.entries.forEach { theme ->
+                            val pal = paletteFor(theme)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { UserPrefs.edit { it.copy(theme = theme) } }.padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = prefs.theme == theme, onClick = { UserPrefs.edit { it.copy(theme = theme) } })
+                                Text(theme.label, modifier = Modifier.weight(1f))
+                                listOf(pal.glow, pal.glowSecondary, pal.background).forEach { c ->
+                                    Surface(
+                                        color = c,
+                                        shape = RoundedCornerShape(50),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
+                                        modifier = Modifier.padding(start = 6.dp).size(18.dp),
+                                    ) { }
+                                }
+                            }
+                        }
+                    }
+                }
+                item {
+                    val hasMontreal = remember { fontAvailable(context) }
+                    Section("Font", "Choose the typeface used across the app.") {
+                        OptionRow(
+                            selected = !prefs.systemFont,
+                            label = APP_FONT_NAME,
+                            hint = if (hasMontreal) "Default" else "Font files are not installed yet, so the system font is showing",
+                            onClick = { UserPrefs.edit { it.copy(systemFont = false) } },
+                        )
+                        OptionRow(
+                            selected = prefs.systemFont,
+                            label = "System font",
+                            hint = "Your phone's own font",
+                            onClick = { UserPrefs.edit { it.copy(systemFont = true) } },
+                        )
+                    }
+                }
+
                 // ---- Connection type
                 item {
                     Section("Connection type", "Smart Connect only uses servers of this kind.") {
@@ -115,40 +156,6 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
                                 hint = if (seconds == 0) "Never gives up until you press disconnect" else null,
                                 onClick = { AppSettings.setTimeout(seconds) },
                             )
-                        }
-                    }
-                }
-
-                // ---- Servers to use
-                item {
-                    Section("Servers to use", "Tick the servers Smart Connect may choose from.") {
-                        if (profiles.isEmpty()) {
-                            Text("No servers yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else {
-                            Row {
-                                TextButton(onClick = { AppSettings.selectAll() }) { Text("Select all") }
-                                TextButton(onClick = { AppSettings.selectNone(profiles) }) { Text("Select none") }
-                            }
-                            profiles.forEach { profile ->
-                                val on = profile.id !in settings.excluded
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { AppSettings.setIncluded(profile.id, !on) },
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Checkbox(checked = on, onCheckedChange = { AppSettings.setIncluded(profile.id, it) })
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(
-                                            profile.protocol.uppercase() + "  -  " +
-                                                profile.transports().joinToString("/") { it.uppercase() },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }
@@ -204,7 +211,7 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
                         }
                         Text(
                             "For the strongest protection (also between automatic retries and after a reboot) turn on Android's own " +
-                                "\"Always-on VPN\" and \"Block connections without VPN\" for Smart VPN.",
+                                "\"Always-on VPN\" and \"Block connections without VPN\" for ETERNAL.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -243,33 +250,6 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
                     }
                 }
 
-                // ---- Appearance
-                item {
-                    Section("Appearance", "The eye and the whole app follow the theme.") {
-                        app.smartvpn.data.AppTheme.entries.forEach { theme ->
-                            val pal = paletteFor(theme)
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clickable { UserPrefs.edit { it.copy(theme = theme) } }.padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(selected = prefs.theme == theme, onClick = { UserPrefs.edit { it.copy(theme = theme) } })
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(theme.label)
-                                    Text(theme.fontName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                listOf(pal.glow, pal.glowSecondary, pal.background).forEach { c ->
-                                    Surface(
-                                        color = c,
-                                        shape = RoundedCornerShape(50),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
-                                        modifier = Modifier.padding(start = 6.dp).size(18.dp),
-                                    ) { }
-                                }
-                            }
-                        }
-                    }
-                }
-
                 // ---- Hotspot
                 item { ShareCard(connected = state is VpnState.Connected) }
 
@@ -277,16 +257,24 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
                 item {
                     Section("Quick button", "Connect from the swipe-down panel with one tap.") {
                         if (onAddTile != null) {
-                            TextButton(onClick = onAddTile) { Text("Add Smart VPN to quick settings") }
+                            TextButton(onClick = onAddTile) { Text("Add ETERNAL to quick settings") }
                         } else {
                             Text(
-                                "Swipe down twice, tap the pencil, and drag the Smart VPN tile into the panel.",
+                                "Swipe down twice, tap the pencil, and drag the ETERNAL tile into the panel.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
                 }
+                // ---- About
+                item {
+                    val version = remember {
+                        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+                    }
+                    Section("About ETERNAL", "Version $version. Logs can be exported from the profile page.") { }
+                }
+
                 item { Spacer(Modifier.height(24.dp)) }
             }
         }

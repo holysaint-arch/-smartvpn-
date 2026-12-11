@@ -64,7 +64,7 @@ fun ProfileScreen(onBack: () -> Unit) {
         ActivityResultContracts.CreateDocument("text/plain"),
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val header = "Smart VPN log - " +
+        val header = "ETERNAL log - " +
             java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date()) + "\n\n"
         val text = header + logs.joinToString("\n")
         val ok = try {
@@ -137,7 +137,7 @@ fun ProfileScreen(onBack: () -> Unit) {
             }
 
             LinkRow(
-                title = "Smart VPN on GitHub",
+                title = "ETERNAL on GitHub",
                 subtitle = "Source code and updates",
                 icon = { Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null) },
                 onClick = {
