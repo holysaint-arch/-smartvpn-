@@ -75,27 +75,8 @@ import kotlin.math.max
 @Composable
 fun AppBackground(strength: Float, modifier: Modifier = Modifier) {
     val palette = LocalPalette.current
-    val s = strength.coerceIn(0f, 1f)
-    Canvas(modifier = modifier.fillMaxSize().background(palette.background)) {
-        val w = size.width
-        val h = size.height
-        drawRect(
-            brush = Brush.radialGradient(
-                0f to palette.backgroundGlow.copy(alpha = 0.25f + 0.65f * s),
-                1f to Color.Transparent,
-                center = Offset(w / 2f, 0f),
-                radius = w * 1.15f,
-            ),
-        )
-        drawRect(
-            brush = Brush.radialGradient(
-                0f to palette.backgroundGlow.copy(alpha = 0.10f + 0.20f * s),
-                1f to Color.Transparent,
-                center = Offset(w / 2f, h),
-                radius = w * 0.9f,
-            ),
-        )
-    }
+    // Keep the environment quiet and nearly black. The connection object supplies the light.
+    Canvas(modifier = modifier.fillMaxSize().background(palette.background)) { }
 }
 
 @Composable
