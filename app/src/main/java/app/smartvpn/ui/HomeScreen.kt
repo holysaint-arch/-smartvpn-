@@ -53,8 +53,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.smartvpn.data.Profile
 import app.smartvpn.data.ProfileStore
@@ -104,7 +106,6 @@ fun AppBackground(strength: Float, modifier: Modifier = Modifier) {
 fun HomeScreen(
     onToggle: () -> Unit,
     onSettings: () -> Unit,
-    onPlans: () -> Unit,
     onProfile: () -> Unit,
     onPickServer: () -> Unit,
 ) {
@@ -146,7 +147,9 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
+            BrandBar(onSettings = onSettings, onProfile = onProfile)
+            Spacer(Modifier.height(22.dp))
             StatusPill(state)
             Spacer(Modifier.weight(1f))
 
@@ -161,20 +164,23 @@ fun HomeScreen(
             Spacer(Modifier.height(8.dp))
             LocationBlock(state, ip, hasServers = profiles.isNotEmpty())
 
-            if (profiles.isNotEmpty()) {
-                Spacer(Modifier.height(16.dp))
-                SelectedConfigCard(picked, pings.ms, onClick = onPickServer)
-                if (!fallbackNote.isNullOrBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        fallbackNote.orEmpty(),
-                        color = palette.glowSecondary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            Spacer(Modifier.height(18.dp))
+            SelectedConfigCard(
+                picked = picked,
+                pings = pings.ms,
+                hasServers = profiles.isNotEmpty(),
+                onClick = onPickServer,
+            )
+            if (profiles.isNotEmpty() && !fallbackNote.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    fallbackNote.orEmpty(),
+                    color = palette.glowSecondary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Spacer(Modifier.height(16.dp))
 
@@ -187,8 +193,7 @@ fun HomeScreen(
             }
 
             Spacer(Modifier.weight(1f))
-            BottomBar(onPlans = onPlans, onSettings = onSettings, onProfile = onProfile)
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
         }
     }
 }
@@ -262,8 +267,8 @@ private fun LocationBlock(state: VpnState, ip: IpDetails?, hasServers: Boolean) 
             line2 = ""
         }
         else -> {
-            line1 = "Add a server to start"
-            line2 = "Open the middle button, then tap +"
+            line1 = "Add a server to get started"
+            line2 = "Tap the server card below to import a configuration"
         }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -289,9 +294,18 @@ private fun LocationBlock(state: VpnState, ip: IpDetails?, hasServers: Boolean) 
 
 /** The user's pick (or Smart Connect). Tapping it opens the plans page. */
 @Composable
-private fun SelectedConfigCard(picked: Profile?, pings: Map<String, Int>, onClick: () -> Unit) {
+private fun SelectedConfigCard(
+    picked: Profile?,
+    pings: Map<String, Int>,
+    hasServers: Boolean,
+    onClick: () -> Unit,
+) {
     val palette = LocalPalette.current
-    val title = picked?.name ?: "Smart Connect"
+    val title = when {
+        !hasServers -> "Add a server"
+        picked == null -> "Smart Connect"
+        else -> picked.name
+    }
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = palette.surface,
@@ -313,7 +327,13 @@ private fun SelectedConfigCard(picked: Profile?, pings: Map<String, Int>, onClic
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (picked == null) {
+                if (!hasServers) {
+                    Text(
+                        "Import a config, scan a QR code or paste a link",
+                        color = palette.muted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else if (picked == null) {
                     Text(
                         "Picks the fastest working config",
                         color = palette.muted,
@@ -436,49 +456,32 @@ private fun TrafficChart(
 }
 
 @Composable
-private fun BottomBar(
-    onPlans: () -> Unit,
-    onSettings: () -> Unit,
-    onProfile: () -> Unit,
-) {
+private fun BrandBar(onSettings: () -> Unit, onProfile: () -> Unit) {
     val palette = LocalPalette.current
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onSettings, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = palette.muted, modifier = Modifier.size(24.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "ETERNAL",
+                color = palette.text,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 2.4.sp,
+            )
+            Text(
+                "PRIVATE CONNECTION",
+                color = palette.muted,
+                style = MaterialTheme.typography.labelSmall,
+                letterSpacing = 1.8.sp,
+            )
         }
-
-        Box(
-            modifier = Modifier
-                .size(72.dp)
-                .clip(CircleShape)
-                .background(palette.glow)
-                .semantics { contentDescription = "Plans and servers" }
-                .clickable(role = Role.Button, onClick = onPlans),
-            contentAlignment = Alignment.Center,
-        ) {
-            // three stacked bars = plans and servers
-            Canvas(modifier = Modifier.size(28.dp)) {
-                val sw = 3.dp.toPx()
-                val gap = size.height / 3f
-                for (i in 0..2) {
-                    val y = gap * (i + 0.5f)
-                    drawLine(
-                        color = palette.onGlow,
-                        start = Offset(2.dp.toPx(), y),
-                        end = Offset(size.width - 2.dp.toPx(), y),
-                        strokeWidth = sw,
-                        cap = StrokeCap.Round,
-                    )
-                }
-            }
+        IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = palette.muted, modifier = Modifier.size(22.dp))
         }
-
-        IconButton(onClick = onProfile, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Filled.Person, contentDescription = "Profile", tint = palette.muted, modifier = Modifier.size(24.dp))
+        IconButton(onClick = onProfile, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Filled.Person, contentDescription = "Profile", tint = palette.muted, modifier = Modifier.size(22.dp))
         }
     }
 }
