@@ -75,24 +75,26 @@ import kotlin.math.max
 @Composable
 fun AppBackground(strength: Float, modifier: Modifier = Modifier) {
     val palette = LocalPalette.current
+    // Dark fintech atmosphere: restrained theme-coloured light, never a full-screen colour wash.
     val s = strength.coerceIn(0f, 1f)
     Canvas(modifier = modifier.fillMaxSize().background(palette.background)) {
         val w = size.width
         val h = size.height
         drawRect(
             brush = Brush.radialGradient(
-                0f to palette.backgroundGlow.copy(alpha = 0.25f + 0.65f * s),
+                0f to palette.backgroundGlow.copy(alpha = 0.16f + 0.18f * s),
+                0.52f to palette.backgroundGlow.copy(alpha = 0.07f + 0.06f * s),
                 1f to Color.Transparent,
-                center = Offset(w / 2f, 0f),
-                radius = w * 1.15f,
+                center = Offset(w * 0.50f, h * 0.43f),
+                radius = w * 1.12f,
             ),
         )
         drawRect(
             brush = Brush.radialGradient(
-                0f to palette.backgroundGlow.copy(alpha = 0.10f + 0.20f * s),
+                0f to palette.glow.copy(alpha = 0.055f + 0.075f * s),
                 1f to Color.Transparent,
-                center = Offset(w / 2f, h),
-                radius = w * 0.9f,
+                center = Offset(w * 0.50f, h * 0.96f),
+                radius = w * 0.82f,
             ),
         )
     }
