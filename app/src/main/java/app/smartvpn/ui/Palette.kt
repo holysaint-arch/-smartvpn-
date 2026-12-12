@@ -34,12 +34,15 @@ data class Palette(
     val muted: Color,
     /** Text and icons drawn on top of a [glow] fill. Near-black or white, whichever reads better. */
     val onGlow: Color,
-    /** Sphere: darkest body tone, deeper tone, inner energy, bright glints inside the body. */
+    /**
+     * Sphere colors. orbDeep, orbEnergy and orbGlint are the three colors the animations in assets/orb were
+     * baked with (shadow, body, highlight). orbBase is the dark disc under the sphere in light mode.
+     */
     val orbBase: Color,
     val orbDeep: Color,
     val orbEnergy: Color,
     val orbGlint: Color,
-    /** Sphere: particles, specks and rim, drawn on the page, so they must show on its background. */
+    /** Particles, specks and the halo are drawn on the page itself, so they must show on its background. */
     val orbSpark: Color,
     val orbHalo: Color,
     val ok: Color,

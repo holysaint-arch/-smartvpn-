@@ -154,7 +154,7 @@ fun HomeScreen(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
-            val side = minOf(minOf(maxWidth, maxHeight), 320.dp)
+            val side = minOf(minOf(maxWidth, maxHeight), 440.dp)
             EternalOrb(
                 level = orbLevel,
                 animate = active || state is VpnState.Paused,
