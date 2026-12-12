@@ -31,7 +31,7 @@ data class Prefs(
     val sort: SortMode = SortMode.MANUAL,
     /** "personal" or "original" (the app's own servers, not available yet). */
     val source: String = "personal",
-    val theme: AppTheme = AppTheme.HANA,
+    val theme: AppTheme = AppTheme.SHAPA,
     /** false = Neue Montreal (default, needs the font files); true = the phone's own system font. */
     val systemFont: Boolean = false,
     /** The config the user picked. Stays until they pick another; the eye connects to it. "" = none (Smart Connect). */
@@ -80,7 +80,7 @@ object UserPrefs {
             ipMode = runCatching { IpMode.valueOf(p.getString("ip", "ADAPTIVE")!!) }.getOrDefault(IpMode.ADAPTIVE),
             sort = runCatching { SortMode.valueOf(p.getString("sort", "MANUAL")!!) }.getOrDefault(SortMode.MANUAL),
             source = p.getString("source", "personal") ?: "personal",
-            theme = runCatching { AppTheme.valueOf(p.getString("theme", "HANA")!!) }.getOrDefault(AppTheme.HANA),
+            theme = runCatching { AppTheme.valueOf(p.getString("theme", "SHAPA")!!) }.getOrDefault(AppTheme.SHAPA),
             systemFont = p.getBoolean("sysfont", false),
             selectedId = p.getString("selected", "") ?: "",
             fallback = p.getBoolean("fallback", true),

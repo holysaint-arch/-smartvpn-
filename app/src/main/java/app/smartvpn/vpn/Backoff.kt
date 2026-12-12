@@ -2,7 +2,7 @@ package app.smartvpn.vpn
 
 /** Waiting times between reconnect attempts: 2, 4, 8, 16, 32, then 60 seconds. */
 object Backoff {
-    /** Reconnect attempts in a row before the app stops and asks the user to tap the eye. */
+    /** Reconnect attempts in a row before the app stops and asks the user to tap Connect. */
     const val MAX_ATTEMPTS = 6
 
     fun delayMs(attempt: Int): Long {

@@ -1,19 +1,18 @@
 package app.smartvpn.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,23 +22,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,17 +49,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.smartvpn.data.Profile
 import app.smartvpn.data.ProfileStore
 import app.smartvpn.data.UserPrefs
 import app.smartvpn.data.isCisco
-import app.smartvpn.data.isOpenVpn
-import app.smartvpn.vpn.Format
+import app.smartvpn.data.transports
 import app.smartvpn.vpn.IpDetails
-import app.smartvpn.vpn.Traffic
 import app.smartvpn.vpn.VpnState
 import app.smartvpn.vpn.VpnStatus
+import kotlinx.coroutines.delay
+import java.util.Locale
 import kotlin.math.max
 
 /**
@@ -101,15 +96,14 @@ fun AppBackground(strength: Float, modifier: Modifier = Modifier) {
 @Composable
 fun HomeScreen(
     onToggle: () -> Unit,
-    onSettings: () -> Unit,
     onProfile: () -> Unit,
     onPickServer: () -> Unit,
 ) {
     val palette = LocalPalette.current
     val state by VpnStatus.state.collectAsStateWithLifecycle()
-    val traffic by VpnStatus.traffic.collectAsStateWithLifecycle()
     val ip by VpnStatus.ip.collectAsStateWithLifecycle()
     val pings by VpnStatus.pings.collectAsStateWithLifecycle()
+    val since by VpnStatus.connectedSince.collectAsStateWithLifecycle()
     val fallbackNote by VpnStatus.fallbackNote.collectAsStateWithLifecycle()
     val profiles by ProfileStore.profiles.collectAsStateWithLifecycle()
     val prefs by UserPrefs.state.collectAsStateWithLifecycle()
@@ -117,90 +111,158 @@ fun HomeScreen(
     val connected = state is VpnState.Connected
     val connecting = state is VpnState.Connecting
     val active = connected || connecting
-    val enabled = profiles.isNotEmpty() || active
+    val hasServers = profiles.isNotEmpty()
     val picked: Profile? = if (prefs.selectedId.isEmpty()) null else profiles.firstOrNull { it.id == prefs.selectedId }
+    val inUse: Profile? = (state as? VpnState.Connected)?.let { st -> profiles.firstOrNull { it.id == st.profileId } } ?: picked
 
-    val glow by animateFloatAsState(
-        if (connected) 1f else if (connecting) 0.65f else 0.30f,
-        tween(1400, easing = FastOutSlowInEasing),
-        label = "glow",
-    )
-
-    // Speed history for the chart (last 60 seconds).
-    val history = remember { mutableStateListOf<Pair<Long, Long>>() }
-    LaunchedEffect(traffic) {
-        if (connected) {
-            history.add(traffic.downSpeed to traffic.upSpeed)
-            while (history.size > 60) history.removeAt(0)
+    // Clock for the uptime line; it ticks only while connected.
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(connected) {
+        while (connected) {
+            now = System.currentTimeMillis()
+            delay(1000)
         }
     }
-    LaunchedEffect(connected) { if (!connected) history.clear() }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        AppBackground(strength = glow)
+    // Without servers the main buttons lead to the Servers screen instead of failing to connect.
+    val primaryAction = if (!hasServers && !active) onPickServer else onToggle
 
-        Column(
-            modifier = Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+    val (title, subtitle) = when (val st = state) {
+        is VpnState.Connected -> "CONNECTED" to "Tap to disconnect"
+        is VpnState.Connecting -> "CONNECTING" to "Tap to cancel"
+        is VpnState.Failed -> "TRY AGAIN" to st.message
+        VpnState.Paused -> "PAUSED" to "Tap to resume"
+        VpnState.Disconnected -> if (hasServers) "CONNECT" to "Tap to connect" else "ADD A SERVER" to "Open Locations, then tap +"
+    }
+
+    val orbLevel = when {
+        connected -> 1f
+        connecting -> 0.6f
+        state is VpnState.Paused -> 0.25f
+        else -> 0.1f
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        TopBar(initial = prefs.email.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "U", onProfile = onProfile)
+        Spacer(Modifier.height(12.dp))
+        StatusPill(state)
+
+        BoxWithConstraints(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.Center,
         ) {
-            Spacer(Modifier.height(16.dp))
-            StatusPill(state)
-            Spacer(Modifier.weight(1f))
-
-            // Opens only once the tunnel is up; while connecting the lid just pulses.
-            GazeEye(
-                openness = if (connected) 1f else 0f,
-                connecting = connecting,
+            val side = minOf(minOf(maxWidth, maxHeight), 320.dp)
+            EternalOrb(
+                level = orbLevel,
+                animate = active || state is VpnState.Paused,
                 palette = palette,
-                enabled = enabled,
-                onClick = onToggle,
+                description = "$title. $subtitle",
+                onClick = primaryAction,
+                orbSize = side,
             )
-            Spacer(Modifier.height(8.dp))
-            LocationBlock(state, ip, hasServers = profiles.isNotEmpty())
-
-            if (profiles.isNotEmpty()) {
-                Spacer(Modifier.height(16.dp))
-                SelectedConfigCard(picked, pings.ms, onClick = onPickServer)
-                if (!fallbackNote.isNullOrBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        fallbackNote.orEmpty(),
-                        color = palette.glowSecondary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-
-            AnimatedVisibility(
-                visible = connected,
-                enter = fadeIn(tween(600)) + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-            ) {
-                TrafficPanel(traffic, history)
-            }
-
-            Spacer(Modifier.weight(1f))
-            BottomBar(onSettings = onSettings, onProfile = onProfile)
-            Spacer(Modifier.height(16.dp))
         }
+
+        PrimaryButton(title = title, subtitle = subtitle, onClick = primaryAction)
+        if (!fallbackNote.isNullOrBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                fallbackNote.orEmpty(),
+                color = palette.glowSecondary,
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+
+        val connectedState = state as? VpnState.Connected
+        val location = if (connectedState != null) {
+            ip?.let { d -> listOf(d.city, d.country).filter { it.isNotEmpty() }.joinToString(", ") }
+                ?.takeIf { it.isNotEmpty() } ?: "Finding location"
+        } else {
+            picked?.protocol?.uppercase() ?: "Fastest working server"
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+        ) {
+            InfoCard(
+                label = if (connected) "ACTIVE SERVER" else "SELECTED SERVER",
+                trailing = ip?.takeIf { connected }?.let { flagEmoji(it.countryCode) },
+                value = connectedState?.profileName ?: picked?.name ?: "Smart Connect",
+                detail = location,
+                footer = if (connected) "Uptime ${uptimeText(since, now)}" else "Tap to change",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                onClick = onPickServer,
+            )
+            InfoCard(
+                label = "PROTOCOL",
+                trailing = null,
+                value = inUse?.protocol?.uppercase() ?: "None yet",
+                detail = when {
+                    inUse == null -> "Add a server"
+                    inUse.isCisco -> "Cisco Secure Client"
+                    else -> inUse.transports().joinToString(" / ") { it.uppercase() }
+                },
+                footer = when {
+                    connectedState != null && connectedState.latencyMs > 0 -> "Latency ${connectedState.latencyMs} ms"
+                    inUse != null && (pings.ms[inUse.id] ?: -1) > 0 -> "Ping ${pings.ms[inUse.id]} ms"
+                    else -> "Not connected"
+                },
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                onClick = null,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
     }
 }
 
 // ------------------------------------------------------------------ Pieces
 
+/** Profile avatar on the left, the wordmark in the middle. Settings live in the tab bar below. */
+@Composable
+private fun TopBar(initial: String, onProfile: () -> Unit) {
+    val palette = LocalPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(palette.glow)
+                .semantics { contentDescription = "Profile" }
+                .clickable(role = Role.Button, onClick = onProfile),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(initial, color = palette.onGlow, style = MaterialTheme.typography.titleMedium)
+        }
+        Text(
+            "ETERNAL",
+            color = palette.highlight,
+            style = MaterialTheme.typography.titleLarge,
+            letterSpacing = 4.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(48.dp))
+    }
+}
+
 @Composable
 private fun StatusPill(state: VpnState) {
     val palette = LocalPalette.current
     val text = when (state) {
-        is VpnState.Connected -> "Connected"
-        is VpnState.Connecting -> state.step
-        is VpnState.Failed -> state.message
-        VpnState.Paused -> "Paused"
-        VpnState.Disconnected -> "Not connected"
+        is VpnState.Connected -> "ETERNAL CONNECTION \u2022 ACTIVE"
+        is VpnState.Connecting -> "ETERNAL CONNECTION \u2022 CONNECTING"
+        is VpnState.Failed -> "ETERNAL CONNECTION \u2022 FAILED"
+        VpnState.Paused -> "ETERNAL CONNECTION \u2022 PAUSED"
+        VpnState.Disconnected -> "ETERNAL CONNECTION \u2022 OFF"
     }
     val dot = when (state) {
         is VpnState.Connected -> StatusGreen
@@ -209,166 +271,140 @@ private fun StatusPill(state: VpnState) {
         VpnState.Paused -> StatusAmber
         VpnState.Disconnected -> palette.muted
     }
-    Surface(shape = RoundedCornerShape(50), color = palette.surface) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = palette.surface,
+        border = BorderStroke(1.dp, palette.highlight.copy(alpha = 0.18f)),
+    ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
-            Spacer(Modifier.size(8.dp))
+            Spacer(Modifier.width(8.dp))
             Text(
                 text,
                 color = palette.text,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
+                letterSpacing = 0.8.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 260.dp),
             )
         }
     }
 }
 
+/** The one obvious action. Its words follow the real connection state. */
 @Composable
-private fun LocationBlock(state: VpnState, ip: IpDetails?, hasServers: Boolean) {
+private fun PrimaryButton(title: String, subtitle: String, onClick: () -> Unit) {
     val palette = LocalPalette.current
-    val line1: String
-    val line2: String
-    when {
-        state is VpnState.Connected && ip != null -> {
-            line1 = listOf(ip.country, ip.city).filter { it.isNotEmpty() }.joinToString(", ")
-            line2 = ip.ip
-        }
-        state is VpnState.Connected -> {
-            line1 = "Finding your location"
-            line2 = state.profileName
-        }
-        state is VpnState.Connecting -> {
-            line1 = "Please wait"
-            line2 = ""
-        }
-        state is VpnState.Failed -> {
-            line1 = "Could not connect"
-            line2 = "Tap the eye to try again"
-        }
-        state is VpnState.Paused -> {
-            line1 = "Paused"
-            line2 = "Tap the eye to resume"
-        }
-        hasServers -> {
-            line1 = "Tap the eye to connect"
-            line2 = ""
-        }
-        else -> {
-            line1 = "Add a server to start"
-            line2 = "Open the middle button, then tap +"
-        }
-    }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            line1,
-            color = palette.text,
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-        )
-        if (line2.isNotEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                line2,
-                color = palette.muted,
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-            )
-        }
-    }
-}
-
-/** The user's pick (or Smart Connect). Tapping it opens the plans page. */
-@Composable
-private fun SelectedConfigCard(picked: Profile?, pings: Map<String, Int>, onClick: () -> Unit) {
-    val palette = LocalPalette.current
-    val title = picked?.name ?: "Smart Connect"
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = palette.surface,
+        shape = RoundedCornerShape(50),
+        color = palette.glow,
         modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 420.dp)
-            .semantics { contentDescription = "Selected config: $title. Opens the server list." }
+            .heightIn(min = 64.dp)
+            .semantics { contentDescription = "$title. $subtitle" }
             .clickable(role = Role.Button, onClick = onClick),
     ) {
-        Row(
-            modifier = Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    title,
-                    color = palette.text,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (picked == null) {
-                    Text(
-                        "Picks the fastest working config",
-                        color = palette.muted,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            picked.protocol.uppercase(),
-                            color = palette.muted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        if (!picked.isCisco) {
-                            PingBadge(pings[picked.id])
-                        }
-                    }
-                    if (picked.isCisco) {
-                        Text(
-                            "Opens Cisco Secure Client",
-                            color = palette.muted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            }
-            Icon(
-                Icons.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = palette.muted,
-                modifier = Modifier.size(24.dp),
+            Text(
+                title,
+                color = palette.onGlow,
+                style = MaterialTheme.typography.titleMedium,
+                letterSpacing = 1.sp,
+                maxLines = 1,
+            )
+            Text(
+                subtitle,
+                color = palette.onGlow.copy(alpha = 0.8f),
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
 @Composable
-private fun TrafficPanel(traffic: Traffic, history: List<Pair<Long, Long>>) {
+private fun InfoCard(
+    label: String,
+    trailing: String?,
+    value: String,
+    detail: String,
+    footer: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)?,
+) {
     val palette = LocalPalette.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            LegendText("Download ${Format.speed(traffic.downSpeed)}", palette.highlight)
-            LegendText("Upload ${Format.speed(traffic.upSpeed)}", palette.glow)
+    val click = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = palette.surface,
+        border = BorderStroke(1.dp, palette.highlight.copy(alpha = 0.12f)),
+        modifier = modifier.heightIn(min = 132.dp).then(click),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    label,
+                    color = palette.muted,
+                    style = MaterialTheme.typography.labelSmall,
+                    letterSpacing = 0.8.sp,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                )
+                if (trailing != null) Text(trailing, style = MaterialTheme.typography.titleMedium)
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                value,
+                color = palette.text,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                detail,
+                color = palette.muted,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.highlight.copy(alpha = 0.12f)))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                footer,
+                color = palette.muted,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Spacer(Modifier.height(8.dp))
-        TrafficChart(history, palette.highlight, palette.glow, modifier = Modifier.fillMaxWidth().height(80.dp))
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Total: ${Format.bytes(traffic.downTotal)} down, ${Format.bytes(traffic.upTotal)} up",
-            color = palette.muted,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center,
-        )
     }
 }
 
+/** "NL" -> the Dutch flag emoji. Returns null for anything that is not two A-Z letters. */
+private fun flagEmoji(code: String): String? {
+    val up = code.uppercase(Locale.US)
+    if (up.length != 2 || up.any { it !in 'A'..'Z' }) return null
+    return String(Character.toChars(0x1F1E6 + (up[0] - 'A'))) + String(Character.toChars(0x1F1E6 + (up[1] - 'A')))
+}
+
+internal fun uptimeText(sinceMs: Long, nowMs: Long): String {
+    if (sinceMs <= 0L) return "00:00:00"
+    val s = ((nowMs - sinceMs) / 1000L).coerceAtLeast(0L)
+    return String.format(Locale.US, "%02d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
+}
+
 @Composable
-private fun LegendText(text: String, dot: Color) {
+internal fun LegendText(text: String, dot: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
         Spacer(Modifier.size(8.dp))
@@ -378,7 +414,7 @@ private fun LegendText(text: String, dot: Color) {
 
 /** Two smooth lines: download (highlight, glow fill) and upload (glow). */
 @Composable
-private fun TrafficChart(
+internal fun TrafficChart(
     history: List<Pair<Long, Long>>,
     downColor: Color,
     upColor: Color,
@@ -432,23 +468,3 @@ private fun TrafficChart(
     }
 }
 
-@Composable
-private fun BottomBar(
-    onSettings: () -> Unit,
-    onProfile: () -> Unit,
-) {
-    val palette = LocalPalette.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onSettings, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = palette.muted, modifier = Modifier.size(24.dp))
-        }
-
-        IconButton(onClick = onProfile, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Filled.Person, contentDescription = "Profile", tint = palette.muted, modifier = Modifier.size(24.dp))
-        }
-    }
-}

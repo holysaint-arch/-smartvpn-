@@ -230,7 +230,7 @@ fun PlansScreen(
                         modifier = Modifier.fillMaxWidth().clickable {
                             UserPrefs.select("")
                             if (state !is VpnState.Connecting && state !is VpnState.Connected) {
-                                Toast.makeText(context, "Smart Connect selected. Tap the eye to connect.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Smart Connect selected. Tap Connect on the home screen.", Toast.LENGTH_SHORT).show()
                             }
                         },
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -266,7 +266,7 @@ fun PlansScreen(
                                 if (state is VpnState.Connecting || state is VpnState.Connected) {
                                     onConnect(profile.id)
                                 } else {
-                                    Toast.makeText(context, "Selected. Tap the eye to connect.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Selected. Tap Connect on the home screen.", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },

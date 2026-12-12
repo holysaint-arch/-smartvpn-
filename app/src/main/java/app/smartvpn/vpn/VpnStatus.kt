@@ -51,6 +51,14 @@ object VpnStatus {
     private val _ip = MutableStateFlow<app.smartvpn.vpn.IpDetails?>(null)
     val ip: StateFlow<app.smartvpn.vpn.IpDetails?> = _ip.asStateFlow()
 
+    /** When the current tunnel came up (epoch millis); 0 when not connected. */
+    private val _connectedSince = MutableStateFlow(0L)
+    val connectedSince: StateFlow<Long> = _connectedSince.asStateFlow()
+
+    /** Last 60 speed samples (download, upload) in bytes per second, for the Stats chart. Empty when not connected. */
+    private val _history = MutableStateFlow<List<Pair<Long, Long>>>(emptyList())
+    val history: StateFlow<List<Pair<Long, Long>>> = _history.asStateFlow()
+
     private val _pings = MutableStateFlow(PingResults())
     val pings: StateFlow<PingResults> = _pings.asStateFlow()
 
@@ -64,6 +72,9 @@ object VpnStatus {
 
     fun setTraffic(value: Traffic) {
         _traffic.value = value
+        if (_state.value is VpnState.Connected) {
+            _history.update { (it + (value.downSpeed to value.upSpeed)).takeLast(60) }
+        }
     }
 
     fun setIp(value: app.smartvpn.vpn.IpDetails?) {
@@ -75,7 +86,14 @@ object VpnStatus {
     }
 
     fun set(newState: VpnState) {
+        val wasConnected = _state.value is VpnState.Connected
         _state.value = newState
+        if (newState is VpnState.Connected) {
+            if (!wasConnected) _connectedSince.value = System.currentTimeMillis()
+        } else {
+            _connectedSince.value = 0L
+            _history.value = emptyList()
+        }
     }
 
     fun log(message: String) {

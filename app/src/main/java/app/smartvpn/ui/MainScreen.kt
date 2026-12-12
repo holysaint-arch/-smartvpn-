@@ -41,6 +41,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -126,39 +129,49 @@ fun MainScreen(
 
     BackHandler(enabled = page != "home") { page = "home" }
 
+    // One background for every page, so it does not jump when the tab bar appears or goes.
+    val strength by animateFloatAsState(
+        if (page != "home") 0.16f else if (state is VpnState.Connected) 1f else if (state is VpnState.Connecting) 0.65f else 0.30f,
+        tween(1400, easing = FastOutSlowInEasing),
+        label = "bg",
+    )
+    val showBar = page != "profile"
+
     Box(modifier = Modifier.fillMaxSize().background(LocalPalette.current.background)) {
-        when (page) {
-            "settings" -> {
-                AppBackground(strength = 0.16f)
-                SettingsScreen(onBack = { page = "home" }, onAddTile = onAddTile)
+        AppBackground(strength = strength)
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .then(if (showBar) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
+            ) {
+                when (page) {
+                    "settings" -> SettingsScreen(onBack = { page = "home" }, onAddTile = onAddTile)
+                    "plans" -> PlansScreen(
+                        onBack = { page = "home" },
+                        onConnect = onConnect,
+                        onTest = onTest,
+                        onFastest = onFastest,
+                    )
+                    "stats" -> StatsScreen()
+                    "profile" -> ProfileScreen(onBack = { page = "home" })
+                    else -> HomeScreen(
+                        onToggle = {
+                            if (active) {
+                                onDisconnect()
+                            } else {
+                                // The saved pick is used; without one (or if it was deleted) Smart Connect runs.
+                                val pick = UserPrefs.state.value.selectedId
+                                onConnect(pick.takeIf { id -> id.isNotEmpty() && ProfileStore.find(id) != null })
+                            }
+                        },
+                        onProfile = { page = "profile" },
+                        onPickServer = { page = "plans" },
+                    )
+                }
             }
-            "plans" -> {
-                AppBackground(strength = 0.16f)
-                PlansScreen(
-                    onBack = { page = "home" },
-                    onConnect = onConnect,
-                    onTest = onTest,
-                    onFastest = onFastest,
-                )
-            }
-            "profile" -> {
-                AppBackground(strength = 0.16f)
-                ProfileScreen(onBack = { page = "home" })
-            }
-            else -> HomeScreen(
-                onToggle = {
-                    if (active) {
-                        onDisconnect()
-                    } else {
-                        // The saved pick is used; without one (or if it was deleted) Smart Connect runs.
-                        val pick = UserPrefs.state.value.selectedId
-                        onConnect(pick.takeIf { id -> id.isNotEmpty() && ProfileStore.find(id) != null })
-                    }
-                },
-                onSettings = { page = "settings" },
-                onProfile = { page = "profile" },
-                onPickServer = { page = "plans" },
-            )
+            if (showBar) EternalTabBar(selected = page, onSelect = { page = it })
         }
     }
 }

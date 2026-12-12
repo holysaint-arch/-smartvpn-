@@ -336,7 +336,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
             currentCoroutineContext().ensureActive()
             if (!wantConnected) return
             if (failures >= Backoff.MAX_ATTEMPTS) {
-                fail("Could not reconnect. Tap the eye to try again.")
+                fail("Could not reconnect. Tap Connect to try again.")
                 return
             }
             if (UserPrefs.state.value.killSwitch) engageKillSwitch()

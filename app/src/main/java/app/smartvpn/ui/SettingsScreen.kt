@@ -89,7 +89,7 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
             ) {
                 // ---- Appearance (first: themes, then font)
                 item {
-                    Section("Themes", "The eye and the whole app follow the theme. Changes apply at once.") {
+                    Section("Themes", "The orb and the whole app follow the theme. Changes apply at once.") {
                         app.smartvpn.data.AppTheme.entries.forEach { theme ->
                             val pal = paletteFor(theme)
                             Row(
