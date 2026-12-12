@@ -133,7 +133,7 @@ fun PlansScreen(
 
     Column(modifier = Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = Color.White) }
+            IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = LocalPalette.current.text) }
             Text(
                 "Servers",
                 style = MaterialTheme.typography.titleLarge,
@@ -419,10 +419,10 @@ private fun ConfigRow(
                 Text(
                     profile.protocol.uppercase() +
                         (if (profile.isCisco) "  -  opens Cisco Secure Client" else "") +
-                        (if (!enabledForSmart) "  -  off in Settings" else "") +
+                        (if (!enabledForSmart) "  -  not used by Smart Connect" else "") +
                         (if (isCurrent) "  -  in use" else if (isPick) "  -  selected" else ""),
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (isCurrent) StatusGreen else if (isPick) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isCurrent) LocalPalette.current.ok else if (isPick) LocalPalette.current.text else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (needsLogin) {

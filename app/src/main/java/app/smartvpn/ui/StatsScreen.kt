@@ -102,16 +102,16 @@ fun StatsScreen() {
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = palette.surface,
-                border = BorderStroke(1.dp, palette.highlight.copy(alpha = 0.12f)),
+                border = BorderStroke(1.dp, palette.text.copy(alpha = 0.12f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        LegendText("Download ${Format.speed(traffic.downSpeed)}", palette.highlight)
+                        LegendText("Download ${Format.speed(traffic.downSpeed)}", palette.text)
                         LegendText("Upload ${Format.speed(traffic.upSpeed)}", palette.glow)
                     }
                     Spacer(Modifier.height(10.dp))
-                    TrafficChart(history, palette.highlight, palette.glow, modifier = Modifier.fillMaxWidth().height(110.dp))
+                    TrafficChart(history, palette.text, palette.glow, modifier = Modifier.fillMaxWidth().height(110.dp))
                     Spacer(Modifier.height(6.dp))
                     Text("Last 60 seconds", color = palette.muted, style = MaterialTheme.typography.bodySmall)
                 }
@@ -120,7 +120,7 @@ fun StatsScreen() {
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = palette.surface,
-                border = BorderStroke(1.dp, palette.highlight.copy(alpha = 0.12f)),
+                border = BorderStroke(1.dp, palette.text.copy(alpha = 0.12f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -144,7 +144,7 @@ private fun StatTile(label: String, value: String, modifier: Modifier = Modifier
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = palette.surface,
-        border = BorderStroke(1.dp, palette.highlight.copy(alpha = 0.12f)),
+        border = BorderStroke(1.dp, palette.text.copy(alpha = 0.12f)),
         modifier = modifier,
     ) {
         Column(modifier = Modifier.padding(16.dp)) {

@@ -224,8 +224,8 @@ internal fun PingBadge(ping: Int?) {
     val (text, color) = when {
         ping == null -> return
         ping < 0 -> "timeout" to MaterialTheme.colorScheme.error
-        ping < 300 -> "$ping ms" to StatusGreen
-        ping < 800 -> "$ping ms" to StatusAmber
+        ping < 300 -> "$ping ms" to LocalPalette.current.ok
+        ping < 800 -> "$ping ms" to LocalPalette.current.warn
         else -> "$ping ms" to MaterialTheme.colorScheme.error
     }
     Text(text, color = color, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 6.dp))

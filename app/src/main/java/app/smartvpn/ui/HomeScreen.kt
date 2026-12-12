@@ -170,7 +170,7 @@ fun HomeScreen(
             Spacer(Modifier.height(8.dp))
             Text(
                 fallbackNote.orEmpty(),
-                color = palette.glowSecondary,
+                color = palette.muted,
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
@@ -244,7 +244,7 @@ private fun TopBar(initial: String, onProfile: () -> Unit) {
         }
         Text(
             "ETERNAL",
-            color = palette.highlight,
+            color = palette.text,
             style = MaterialTheme.typography.titleLarge,
             letterSpacing = 4.sp,
             textAlign = TextAlign.Center,
@@ -265,16 +265,16 @@ private fun StatusPill(state: VpnState) {
         VpnState.Disconnected -> "ETERNAL CONNECTION \u2022 OFF"
     }
     val dot = when (state) {
-        is VpnState.Connected -> StatusGreen
-        is VpnState.Connecting -> StatusAmber
+        is VpnState.Connected -> palette.ok
+        is VpnState.Connecting -> palette.warn
         is VpnState.Failed -> MaterialTheme.colorScheme.error
-        VpnState.Paused -> StatusAmber
+        VpnState.Paused -> palette.warn
         VpnState.Disconnected -> palette.muted
     }
     Surface(
         shape = RoundedCornerShape(50),
         color = palette.surface,
-        border = BorderStroke(1.dp, palette.highlight.copy(alpha = 0.18f)),
+        border = BorderStroke(1.dp, palette.text.copy(alpha = 0.18f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -345,7 +345,7 @@ private fun InfoCard(
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = palette.surface,
-        border = BorderStroke(1.dp, palette.highlight.copy(alpha = 0.12f)),
+        border = BorderStroke(1.dp, palette.text.copy(alpha = 0.12f)),
         modifier = modifier.heightIn(min = 132.dp).then(click),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -377,7 +377,7 @@ private fun InfoCard(
             )
             Spacer(Modifier.height(10.dp))
             Spacer(Modifier.weight(1f))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.highlight.copy(alpha = 0.12f)))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.text.copy(alpha = 0.12f)))
             Spacer(Modifier.height(8.dp))
             Text(
                 footer,

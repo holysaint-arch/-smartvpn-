@@ -87,23 +87,39 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // ---- Appearance (first: themes, then font)
+                // ---- Appearance (first: mode, themes, then font)
                 item {
-                    Section("Themes", "The orb and the whole app follow the theme. Changes apply at once.") {
+                    Section("Mode", "Light or dark. The sphere keeps the same shape and motion in both.") {
+                        app.smartvpn.data.ThemeMode.entries.forEach { m ->
+                            OptionRow(
+                                selected = prefs.mode == m,
+                                label = m.label,
+                                hint = if (m == app.smartvpn.data.ThemeMode.SYSTEM) "Switches with your phone's setting" else null,
+                                onClick = { UserPrefs.edit { it.copy(mode = m) } },
+                            )
+                        }
+                    }
+                }
+                item {
+                    val showDark = !LocalPalette.current.isLight
+                    Section("Themes", "Applies at once and is kept when you close the app.") {
                         app.smartvpn.data.AppTheme.entries.forEach { theme ->
-                            val pal = paletteFor(theme)
+                            val pal = paletteFor(theme, showDark)
                             Row(
                                 modifier = Modifier.fillMaxWidth().clickable { UserPrefs.edit { it.copy(theme = theme) } }.padding(vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 RadioButton(selected = prefs.theme == theme, onClick = { UserPrefs.edit { it.copy(theme = theme) } })
-                                Text(theme.label, modifier = Modifier.weight(1f))
-                                listOf(pal.glow, pal.glowSecondary, pal.background).forEach { c ->
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(theme.label)
+                                    Text(theme.tagline, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                listOf(pal.background, pal.surface, pal.glow).forEach { c ->
                                     Surface(
                                         color = c,
                                         shape = RoundedCornerShape(50),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
-                                        modifier = Modifier.padding(start = 6.dp).size(18.dp),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)),
+                                        modifier = Modifier.padding(start = 6.dp).size(20.dp),
                                     ) { }
                                 }
                             }

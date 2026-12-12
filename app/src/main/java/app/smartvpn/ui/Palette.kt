@@ -13,11 +13,16 @@ import androidx.compose.ui.text.ExperimentalTextApi
 import app.smartvpn.data.AppTheme
 
 /**
- * Colors and font of one theme. Every color is one of the theme's listed hexes or a blend of them.
- * [fonts] starts as the system font; the theme composable swaps in the bundled files (see [loadFonts]).
+ * Colors and font of one theme in one mode (light or dark). The numbers in the design brief are the
+ * hex values below; [muted], [onGlow], [backgroundGlow] and the status colors are derived from them
+ * and checked for contrast in PaletteTest.
+ *
+ * Names: [glow] is the accent, [glowSecondary] the secondary color, [surfaceHigh] the elevated surface.
+ * The orb* colors only tint the sphere. Its shape and motion never depend on the palette.
  */
 data class Palette(
     val theme: AppTheme,
+    val isLight: Boolean,
     val background: Color,
     val backgroundGlow: Color,
     val surface: Color,
@@ -27,12 +32,23 @@ data class Palette(
     val highlight: Color,
     val text: Color,
     val muted: Color,
-    /** Text and icons drawn on top of a [glow] fill. */
+    /** Text and icons drawn on top of a [glow] fill. Near-black or white, whichever reads better. */
     val onGlow: Color,
+    /** Sphere: darkest body tone, deeper tone, inner energy, bright glints inside the body. */
+    val orbBase: Color,
+    val orbDeep: Color,
+    val orbEnergy: Color,
+    val orbGlint: Color,
+    /** Sphere: particles, specks and rim, drawn on the page, so they must show on its background. */
+    val orbSpark: Color,
+    val orbHalo: Color,
+    val ok: Color,
+    val warn: Color,
+    val danger: Color,
     val fonts: FontFamily,
 )
 
-val LocalPalette = staticCompositionLocalOf { paletteFor(AppTheme.HANA) }
+val LocalPalette = staticCompositionLocalOf { paletteFor(AppTheme.OBSIDIAN, dark = true) }
 
 /** Straight blend in sRGB (the same maths the contrast test uses). */
 internal fun mix(a: Color, b: Color, t: Float): Color = Color(
@@ -43,83 +59,141 @@ internal fun mix(a: Color, b: Color, t: Float): Color = Color(
 )
 
 private val White = Color(0xFFFFFFFF)
+private val Black = Color(0xFF000000)
+private val NearBlack = Color(0xFF0B0B0F)
 
-private fun build(
+private fun luminance(c: Color): Double {
+    fun f(v: Float): Double = v.toDouble().let { if (it <= 0.03928) it / 12.92 else Math.pow((it + 0.055) / 1.055, 2.4) }
+    return 0.2126 * f(c.red) + 0.7152 * f(c.green) + 0.0722 * f(c.blue)
+}
+
+internal fun contrastRatio(a: Color, b: Color): Double {
+    val x = luminance(a)
+    val y = luminance(b)
+    return (maxOf(x, y) + 0.05) / (minOf(x, y) + 0.05)
+}
+
+/** Whichever of white and near-black reads better on [fill]. */
+private fun bestOn(fill: Color): Color =
+    if (contrastRatio(NearBlack, fill) >= contrastRatio(White, fill)) NearBlack else White
+
+private fun pal(
     theme: AppTheme,
+    light: Boolean,
     background: Color,
-    backgroundGlow: Color,
-    glow: Color,
-    glowSecondary: Color,
+    surface: Color,
+    elevated: Color,
+    accent: Color,
+    secondary: Color,
     highlight: Color,
     text: Color,
-    muted: Color,
+    orbBase: Color,
+    orbDeep: Color,
+    orbEnergy: Color,
+    orbGlint: Color,
+    orbSpark: Color,
+    orbHalo: Color,
 ) = Palette(
     theme = theme,
+    isLight = light,
     background = background,
-    backgroundGlow = backgroundGlow,
-    surface = mix(background, backgroundGlow, 0.35f),
-    surfaceHigh = mix(background, backgroundGlow, 0.60f),
-    glow = glow,
-    glowSecondary = glowSecondary,
+    backgroundGlow = mix(background, accent, if (light) 0.16f else 0.22f),
+    surface = surface,
+    surfaceHigh = elevated,
+    glow = accent,
+    glowSecondary = secondary,
     highlight = highlight,
     text = text,
-    muted = muted,
-    onGlow = background,
+    muted = mix(text, background, 0.30f),
+    onGlow = bestOn(accent),
+    orbBase = orbBase,
+    orbDeep = orbDeep,
+    orbEnergy = orbEnergy,
+    orbGlint = orbGlint,
+    orbSpark = orbSpark,
+    orbHalo = orbHalo,
+    ok = if (light) Color(0xFF166534) else Color(0xFF4ADE80),
+    warn = if (light) Color(0xFF92400E) else Color(0xFFFFB020),
+    danger = if (light) Color(0xFFB3261E) else Color(0xFFFF8A80),
     fonts = FontFamily.SansSerif,
 )
 
-/** Pure: no Android classes, so it works in unit tests. */
-fun paletteFor(theme: AppTheme): Palette = when (theme) {
-    AppTheme.HANA -> {
+/**
+ * The ten palettes (5 themes x light/dark). Pure: no Android classes, so it works in unit tests.
+ * In light mode the sphere stays a dark glass object with the bright energy inside it, so it reads on a pale page.
+ */
+fun paletteFor(theme: AppTheme, dark: Boolean = true): Palette = when (theme) {
+    AppTheme.OBSIDIAN -> if (dark) {
+        val bg = Color(0xFF101114)
+        val accent = Color(0xFFFF7138)
+        val hi = Color(0xFFF6E8DC)
+        pal(theme, false, bg, Color(0xFF191A1F), Color(0xFF24252B), accent, hi, hi, Color(0xFFF5F3F0),
+            orbBase = mix(bg, Black, 0.35f), orbDeep = mix(bg, accent, 0.25f), orbEnergy = accent,
+            orbGlint = hi, orbSpark = hi, orbHalo = accent)
+    } else {
+        val base = Color(0xFF191A1F)
+        val hot = Color(0xFFFF7138)
+        pal(theme, true, Color(0xFFF4F3F0), Color(0xFFFFFFFF), Color(0xFFE9E8E4), Color(0xFFD95725), Color(0xFFFFFFFF),
+            Color(0xFFFFFFFF), base,
+            orbBase = base, orbDeep = mix(base, hot, 0.28f), orbEnergy = hot,
+            orbGlint = Color(0xFFF6E8DC), orbSpark = Color(0xFFD95725), orbHalo = Color(0xFFD95725))
+    }
+    AppTheme.HANA -> if (dark) {
         val bg = Color(0xFF161316)
-        val glow = Color(0xFFFF6D29)
-        build(
-            theme, bg,
-            backgroundGlow = Color(0xFF453027),
-            glow = glow,
-            glowSecondary = mix(glow, White, 0.35f),
-            highlight = mix(glow, White, 0.60f),
-            text = White,
-            muted = Color(0xFFBABABA),
-        )
+        val accent = Color(0xFFFF6D29)
+        val glint = mix(accent, White, 0.55f)
+        pal(theme, false, bg, Color(0xFF211B20), Color(0xFF30252B), accent, Color(0xFF453027), glint, White,
+            orbBase = mix(bg, Black, 0.30f), orbDeep = Color(0xFF453027), orbEnergy = accent,
+            orbGlint = glint, orbSpark = glint, orbHalo = accent)
+    } else {
+        val base = Color(0xFF211B20)
+        val glint = mix(Color(0xFFFF6D29), White, 0.55f)
+        pal(theme, true, Color(0xFFF7F1ED), Color(0xFFFFFFFF), Color(0xFFEFE3DC), Color(0xFFD95625), Color(0xFFB87959),
+            glint, base,
+            orbBase = base, orbDeep = Color(0xFF453027), orbEnergy = Color(0xFFFF6D29),
+            orbGlint = glint, orbSpark = Color(0xFFD95625), orbHalo = Color(0xFFD95625))
     }
-    AppTheme.SHAPA -> {
-        val bg = Color(0xFF071A3D)
-        val text = Color(0xFFE5FFF5)
-        build(
-            theme, bg,
-            backgroundGlow = Color(0xFF174EA6),
-            glow = Color(0xFF16A6B6),
-            glowSecondary = Color(0xFF73D9C2),
-            highlight = text,
-            text = text,
-            muted = mix(text, bg, 0.30f),
-        )
+    AppTheme.SHAPA -> if (dark) {
+        val bg = Color(0xFF071A2B)
+        val accent = Color(0xFF16A6B6)
+        val mint = Color(0xFF73D9C2)
+        pal(theme, false, bg, Color(0xFF10283C), Color(0xFF193A50), accent, Color(0xFF174EA6), mint, Color(0xFFE5FFF5),
+            orbBase = mix(bg, Black, 0.30f), orbDeep = mix(bg, Color(0xFF174EA6), 0.80f), orbEnergy = accent,
+            orbGlint = mint, orbSpark = mint, orbHalo = accent)
+    } else {
+        val base = Color(0xFF10283C)
+        pal(theme, true, Color(0xFFF0F5F7), Color(0xFFFFFFFF), Color(0xFFDFEBEF), Color(0xFF087E91), Color(0xFF356DAA),
+            Color(0xFFD4F5EC), base,
+            orbBase = base, orbDeep = mix(base, Color(0xFF174EA6), 0.60f), orbEnergy = Color(0xFF16A6B6),
+            orbGlint = Color(0xFF73D9C2), orbSpark = Color(0xFF087E91), orbHalo = Color(0xFF087E91))
     }
-    AppTheme.SARA -> {
+    AppTheme.SARA -> if (dark) {
         val bg = Color(0xFF101312)
-        build(
-            theme, bg,
-            backgroundGlow = mix(bg, Color(0xFFFFC026), 0.20f),
-            glow = Color(0xFFFBFF28),
-            glowSecondary = Color(0xFFFFC026),
-            highlight = Color(0xFF4CADFF),
-            text = White,
-            muted = mix(White, bg, 0.30f),
-        )
+        val accent = Color(0xFFD7D94A)
+        val amber = Color(0xFFFFC026)
+        pal(theme, false, bg, Color(0xFF191E1B), Color(0xFF282E29), accent, Color(0xFF4CADFF), amber, White,
+            orbBase = mix(bg, Black, 0.30f), orbDeep = mix(bg, amber, 0.22f), orbEnergy = accent,
+            orbGlint = amber, orbSpark = amber, orbHalo = accent)
+    } else {
+        val base = Color(0xFF171B18)
+        val amber = Color(0xFFFFC026)
+        pal(theme, true, Color(0xFFF7F7EF), Color(0xFFFFFFFF), Color(0xFFE9EBDD), Color(0xFF858A18), Color(0xFF2679C2),
+            Color(0xFFF0C34B), base,
+            orbBase = base, orbDeep = mix(base, amber, 0.25f), orbEnergy = Color(0xFFD7D94A),
+            orbGlint = amber, orbSpark = Color(0xFF858A18), orbHalo = Color(0xFF858A18))
     }
-    AppTheme.AYTAN -> {
+    AppTheme.AYTAN -> if (dark) {
         val bg = Color(0xFF0B132B)
-        val atmosphere = Color(0xFF3A506B)
-        build(
-            theme, bg,
-            backgroundGlow = atmosphere,
-            glow = White,
-            glowSecondary = mix(atmosphere, White, 0.55f),
-            highlight = White,
-            text = White,
-            muted = mix(White, atmosphere, 0.35f),
-        )
+        val accent = Color(0xFF748EAD)
+        pal(theme, false, bg, Color(0xFF151F39), Color(0xFF24324D), accent, Color(0xFF3A506B), White, Color(0xFFF5F7FA),
+            orbBase = mix(bg, Black, 0.30f), orbDeep = Color(0xFF3A506B), orbEnergy = accent,
+            orbGlint = White, orbSpark = White, orbHalo = accent)
+    } else {
+        val base = Color(0xFF18243A)
+        pal(theme, true, Color(0xFFF1F3F7), Color(0xFFFFFFFF), Color(0xFFE2E7EF), Color(0xFF496B91), Color(0xFF8A9DB2),
+            Color(0xFFFFFFFF), base,
+            orbBase = base, orbDeep = Color(0xFF3A506B), orbEnergy = Color(0xFF748EAD),
+            orbGlint = White, orbSpark = Color(0xFF496B91), orbHalo = Color(0xFF496B91))
     }
 }
 

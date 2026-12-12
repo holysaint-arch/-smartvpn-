@@ -125,8 +125,8 @@ private fun DrawScope.drawOrb(lit: Float, phase: Float, p: Palette) {
     val haloR = r * 2.1f * breathe
     drawCircle(
         brush = Brush.radialGradient(
-            0f to p.glow.copy(alpha = 0.34f * dim),
-            0.55f to p.glowSecondary.copy(alpha = 0.10f * dim),
+            0f to p.orbHalo.copy(alpha = 0.34f * dim),
+            0.55f to p.orbHalo.copy(alpha = 0.10f * dim),
             1f to Color.Transparent,
             center = c,
             radius = haloR,
@@ -139,7 +139,7 @@ private fun DrawScope.drawOrb(lit: Float, phase: Float, p: Palette) {
     for (sp in specks) {
         val tw = 0.2f + 0.6f * abs(sin(2f * PI.toFloat() * (phase / 8f + sp.phase)))
         drawCircle(
-            color = p.highlight.copy(alpha = (tw * lit * 0.8f).coerceIn(0f, 1f)),
+            color = p.orbSpark.copy(alpha = (tw * lit * 0.8f).coerceIn(0f, 1f)),
             radius = sp.size * 1.dp.toPx(),
             center = Offset(c.x + (sp.x - 0.5f) * s, c.y + (sp.y - 0.5f) * s),
         )
@@ -149,13 +149,14 @@ private fun DrawScope.drawOrb(lit: Float, phase: Float, p: Palette) {
     drawRing(c, r, phase, lit, p, front = false)
 
     // 4. the sphere
-    val deep = mix(p.glow, p.background, 0.62f)
+    // An opaque base first: in light mode the sphere stays dark smoked glass even when dormant.
+    drawCircle(color = p.orbBase, radius = r, center = c)
     drawCircle(
         brush = Brush.radialGradient(
-            0f to mix(p.glowSecondary, p.highlight, 0.4f).copy(alpha = 0.55f * dim + 0.1f),
-            0.42f to p.glowSecondary.copy(alpha = 0.55f * dim + 0.1f),
-            0.8f to deep.copy(alpha = 0.95f),
-            1f to p.background.copy(alpha = 0.98f),
+            0f to mix(p.orbEnergy, p.orbGlint, 0.4f).copy(alpha = 0.55f * dim + 0.1f),
+            0.42f to p.orbEnergy.copy(alpha = 0.55f * dim + 0.1f),
+            0.8f to p.orbDeep.copy(alpha = 0.95f),
+            1f to p.orbBase.copy(alpha = 0.98f),
             center = Offset(c.x - r * 0.22f, c.y - r * 0.28f),
             radius = r * 1.55f,
         ),
@@ -166,14 +167,14 @@ private fun DrawScope.drawOrb(lit: Float, phase: Float, p: Palette) {
     // 5. slow swirls inside the sphere
     val clip = Path().apply { addOval(Rect(center = c, radius = r)) }
     clipPath(clip) {
-        swirl(c, r * 0.80f, r * 0.30f, phase * 6f, 0f, p.highlight, 0.30f * dim)
-        swirl(c, r * 0.55f, r * 0.24f, -phase * 9f, 120f, p.glow, 0.42f * dim)
-        swirl(c, r * 0.34f, r * 0.18f, phase * 15f, 240f, p.glowSecondary, 0.50f * dim)
+        swirl(c, r * 0.80f, r * 0.30f, phase * 6f, 0f, p.orbGlint, 0.30f * dim)
+        swirl(c, r * 0.55f, r * 0.24f, -phase * 9f, 120f, p.orbEnergy, 0.42f * dim)
+        swirl(c, r * 0.34f, r * 0.18f, phase * 15f, 240f, mix(p.orbEnergy, p.orbGlint, 0.5f), 0.50f * dim)
         // soft shade at the bottom edge gives the sphere weight
         drawCircle(
             brush = Brush.radialGradient(
                 0.6f to Color.Transparent,
-                1f to p.background.copy(alpha = 0.55f),
+                1f to p.orbBase.copy(alpha = 0.55f),
                 center = Offset(c.x - r * 0.18f, c.y - r * 0.22f),
                 radius = r * 1.45f,
             ),
@@ -187,7 +188,7 @@ private fun DrawScope.drawOrb(lit: Float, phase: Float, p: Palette) {
 
     // 7. rim light and a small highlight
     drawCircle(
-        color = p.highlight.copy(alpha = 0.22f * dim),
+        color = p.orbSpark.copy(alpha = 0.22f * dim),
         radius = r,
         center = c,
         style = Stroke(width = 1.2.dp.toPx()),
@@ -248,22 +249,22 @@ private fun DrawScope.drawSlit(c: Offset, r: Float, lit: Float, p: Palette) {
     }
     val dim = 0.18f + 0.82f * lit
     // glow around the opening
-    drawPath(slit, color = p.glow.copy(alpha = 0.16f * dim), style = Stroke(width = r * 0.16f))
-    drawPath(slit, color = p.glow.copy(alpha = 0.30f * dim), style = Stroke(width = r * 0.07f))
+    drawPath(slit, color = p.orbEnergy.copy(alpha = 0.16f * dim), style = Stroke(width = r * 0.16f))
+    drawPath(slit, color = p.orbEnergy.copy(alpha = 0.30f * dim), style = Stroke(width = r * 0.07f))
     // the void
-    drawPath(slit, color = mix(p.background, Color.Black, 0.6f))
+    drawPath(slit, color = mix(p.orbBase, Color.Black, 0.6f))
     // light leaking from inside, strongest when connected
     drawPath(
         slit,
         brush = Brush.verticalGradient(
             0f to Color.Transparent,
-            0.5f to p.highlight.copy(alpha = 0.22f * lit),
+            0.5f to p.orbGlint.copy(alpha = 0.22f * lit),
             1f to Color.Transparent,
             startY = c.y - h / 2f,
             endY = c.y + h / 2f,
         ),
     )
-    drawPath(slit, color = p.highlight.copy(alpha = 0.55f * dim), style = Stroke(width = 1.2.dp.toPx()))
+    drawPath(slit, color = p.orbGlint.copy(alpha = 0.55f * dim), style = Stroke(width = 1.2.dp.toPx()))
 }
 
 private fun DrawScope.drawRing(c: Offset, r: Float, phase: Float, lit: Float, p: Palette, front: Boolean) {
@@ -278,7 +279,7 @@ private fun DrawScope.drawRing(c: Offset, r: Float, phase: Float, lit: Float, p:
         // the thin orbit line, drawn once with the near half
         rotate(degrees = -18f, pivot = c) {
             drawOval(
-                color = p.highlight.copy(alpha = 0.16f * (0.2f + 0.8f * lit)),
+                color = p.orbSpark.copy(alpha = 0.16f * (0.2f + 0.8f * lit)),
                 topLeft = Offset(c.x - a, c.y - b),
                 size = Size(a * 2f, b * 2f),
                 style = Stroke(width = 0.8.dp.toPx()),
@@ -296,7 +297,7 @@ private fun DrawScope.drawRing(c: Offset, r: Float, phase: Float, lit: Float, p:
         val y = c.y + ex * st + ey * ct
         val fade = if (front) 1f else 0.55f
         drawCircle(
-            color = p.highlight.copy(alpha = (pt.alpha * (0.2f + 0.8f * lit) * fade).coerceIn(0f, 1f)),
+            color = p.orbSpark.copy(alpha = (pt.alpha * (0.2f + 0.8f * lit) * fade).coerceIn(0f, 1f)),
             radius = pt.size * 1.dp.toPx(),
             center = Offset(x, y),
         )

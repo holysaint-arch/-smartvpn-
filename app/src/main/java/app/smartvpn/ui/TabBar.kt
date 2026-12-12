@@ -42,7 +42,7 @@ fun EternalTabBar(selected: String, onSelect: (String) -> Unit) {
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = palette.surface,
-        border = BorderStroke(1.dp, palette.highlight.copy(alpha = 0.12f)),
+        border = BorderStroke(1.dp, palette.text.copy(alpha = 0.12f)),
         modifier = Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth(),
     ) {
         Row(

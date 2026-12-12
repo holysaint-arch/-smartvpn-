@@ -2,6 +2,7 @@ package app.smartvpn
 
 import androidx.compose.ui.graphics.Color
 import app.smartvpn.data.AppTheme
+import app.smartvpn.ui.Palette
 import app.smartvpn.ui.paletteFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -19,30 +20,107 @@ class PaletteTest {
         return (maxOf(x, y) + 0.05) / (minOf(x, y) + 0.05)
     }
 
+    private fun every(block: (String, Palette) -> Unit) {
+        for (theme in AppTheme.entries) for (dark in listOf(true, false)) {
+            block("$theme ${if (dark) "dark" else "light"}", paletteFor(theme, dark))
+        }
+    }
+
+    private fun c(hex: Long) = Color(hex)
+
     @Test
-    fun themesKeepTheirExactColors() {
-        assertEquals(Color(0xFFFF6D29), paletteFor(AppTheme.HANA).glow)
-        assertEquals(Color(0xFF161316), paletteFor(AppTheme.HANA).background)
-        assertEquals(Color(0xFF453027), paletteFor(AppTheme.HANA).backgroundGlow)
-        assertEquals(Color(0xFF16A6B6), paletteFor(AppTheme.SHAPA).glow)
-        assertEquals(Color(0xFF73D9C2), paletteFor(AppTheme.SHAPA).glowSecondary)
-        assertEquals(Color(0xFF071A3D), paletteFor(AppTheme.SHAPA).background)
-        assertEquals(Color(0xFFFBFF28), paletteFor(AppTheme.SARA).glow)
-        assertEquals(Color(0xFFFFC026), paletteFor(AppTheme.SARA).glowSecondary)
-        assertEquals(Color(0xFF4CADFF), paletteFor(AppTheme.SARA).highlight)
-        assertEquals(Color(0xFF101312), paletteFor(AppTheme.SARA).background)
-        assertEquals(Color(0xFFFFFFFF), paletteFor(AppTheme.AYTAN).glow)
-        assertEquals(Color(0xFF0B132B), paletteFor(AppTheme.AYTAN).background)
-        assertEquals(Color(0xFF3A506B), paletteFor(AppTheme.AYTAN).backgroundGlow)
+    fun darkPalettesKeepTheirExactColors() {
+        fun check(t: AppTheme, bg: Long, surface: Long, elevated: Long, accent: Long, text: Long) {
+            val p = paletteFor(t, dark = true)
+            assertEquals("$t bg", c(bg), p.background)
+            assertEquals("$t surface", c(surface), p.surface)
+            assertEquals("$t elevated", c(elevated), p.surfaceHigh)
+            assertEquals("$t accent", c(accent), p.glow)
+            assertEquals("$t text", c(text), p.text)
+        }
+        check(AppTheme.OBSIDIAN, 0xFF101114, 0xFF191A1F, 0xFF24252B, 0xFFFF7138, 0xFFF5F3F0)
+        check(AppTheme.HANA, 0xFF161316, 0xFF211B20, 0xFF30252B, 0xFFFF6D29, 0xFFFFFFFF)
+        check(AppTheme.SHAPA, 0xFF071A2B, 0xFF10283C, 0xFF193A50, 0xFF16A6B6, 0xFFE5FFF5)
+        check(AppTheme.SARA, 0xFF101312, 0xFF191E1B, 0xFF282E29, 0xFFD7D94A, 0xFFFFFFFF)
+        check(AppTheme.AYTAN, 0xFF0B132B, 0xFF151F39, 0xFF24324D, 0xFF748EAD, 0xFFF5F7FA)
     }
 
     @Test
-    fun textIsReadableOnEveryTheme() {
+    fun lightPalettesKeepTheirExactColors() {
+        fun check(t: AppTheme, bg: Long, surface: Long, elevated: Long, accent: Long, text: Long) {
+            val p = paletteFor(t, dark = false)
+            assertEquals("$t bg", c(bg), p.background)
+            assertEquals("$t surface", c(surface), p.surface)
+            assertEquals("$t elevated", c(elevated), p.surfaceHigh)
+            assertEquals("$t accent", c(accent), p.glow)
+            assertEquals("$t text", c(text), p.text)
+        }
+        check(AppTheme.OBSIDIAN, 0xFFF4F3F0, 0xFFFFFFFF, 0xFFE9E8E4, 0xFFD95725, 0xFF191A1F)
+        check(AppTheme.HANA, 0xFFF7F1ED, 0xFFFFFFFF, 0xFFEFE3DC, 0xFFD95625, 0xFF211B20)
+        check(AppTheme.SHAPA, 0xFFF0F5F7, 0xFFFFFFFF, 0xFFDFEBEF, 0xFF087E91, 0xFF10283C)
+        check(AppTheme.SARA, 0xFFF7F7EF, 0xFFFFFFFF, 0xFFE9EBDD, 0xFF858A18, 0xFF171B18)
+        check(AppTheme.AYTAN, 0xFFF1F3F7, 0xFFFFFFFF, 0xFFE2E7EF, 0xFF496B91, 0xFF18243A)
+    }
+
+    @Test
+    fun secondaryAndHighlightColorsAreTheSuppliedOnes() {
+        assertEquals(c(0xFF453027), paletteFor(AppTheme.HANA, true).glowSecondary)
+        assertEquals(c(0xFFB87959), paletteFor(AppTheme.HANA, false).glowSecondary)
+        assertEquals(c(0xFF174EA6), paletteFor(AppTheme.SHAPA, true).glowSecondary)
+        assertEquals(c(0xFF73D9C2), paletteFor(AppTheme.SHAPA, true).highlight)
+        assertEquals(c(0xFF356DAA), paletteFor(AppTheme.SHAPA, false).glowSecondary)
+        assertEquals(c(0xFFD4F5EC), paletteFor(AppTheme.SHAPA, false).highlight)
+        assertEquals(c(0xFF4CADFF), paletteFor(AppTheme.SARA, true).glowSecondary)
+        assertEquals(c(0xFFFFC026), paletteFor(AppTheme.SARA, true).highlight)
+        assertEquals(c(0xFF2679C2), paletteFor(AppTheme.SARA, false).glowSecondary)
+        assertEquals(c(0xFFF0C34B), paletteFor(AppTheme.SARA, false).highlight)
+        assertEquals(c(0xFF3A506B), paletteFor(AppTheme.AYTAN, true).glowSecondary)
+        assertEquals(c(0xFF8A9DB2), paletteFor(AppTheme.AYTAN, false).glowSecondary)
+        assertEquals(c(0xFFF6E8DC), paletteFor(AppTheme.OBSIDIAN, true).highlight)
+    }
+
+    @Test
+    fun textMeetsWcagAaOnEverySurface() {
+        every { name, p ->
+            for ((label, bg) in listOf("bg" to p.background, "surface" to p.surface, "elevated" to p.surfaceHigh)) {
+                assertTrue("$name text on $label", contrast(p.text, bg) >= 4.5)
+                assertTrue("$name muted on $label", contrast(p.muted, bg) >= 4.5)
+                assertTrue("$name ok on $label", contrast(p.ok, bg) >= 4.5)
+                assertTrue("$name warn on $label", contrast(p.warn, bg) >= 4.5)
+                assertTrue("$name danger on $label", contrast(p.danger, bg) >= 4.5)
+            }
+        }
+    }
+
+    @Test
+    fun buttonTextIsReadableOnTheAccent() {
+        every { name, p -> assertTrue("$name text on accent", contrast(p.onGlow, p.glow) >= 4.5) }
+    }
+
+    @Test
+    fun accentIsVisibleAsAControlOnThePage() {
+        // Controls and large shapes need 3:1 (WCAG 1.4.11).
+        every { name, p -> assertTrue("$name accent on bg", contrast(p.glow, p.background) >= 3.0) }
+    }
+
+    @Test
+    fun sphereParticlesShowOnThePageBackground() {
+        every { name, p -> assertTrue("$name sphere sparks on bg", contrast(p.orbSpark, p.background) >= 3.0) }
+    }
+
+    @Test
+    fun lightModeKeepsTheSphereBodyDark() {
         for (theme in AppTheme.entries) {
-            val p = paletteFor(theme)
-            assertTrue("$theme text", contrast(p.text, p.background) >= 4.5)
-            assertTrue("$theme muted", contrast(p.muted, p.background) >= 4.5)
-            assertTrue("$theme button text", contrast(p.onGlow, p.glow) >= 4.5)
+            val p = paletteFor(theme, dark = false)
+            assertTrue("$theme body", lum(p.orbBase) < 0.05)
+            assertTrue("$theme glint reads on the body", contrast(p.orbGlint, p.orbBase) >= 4.5)
+        }
+    }
+
+    @Test
+    fun darkAndLightAreDifferentPalettes() {
+        for (theme in AppTheme.entries) {
+            assertTrue(paletteFor(theme, true).background != paletteFor(theme, false).background)
         }
     }
 }
