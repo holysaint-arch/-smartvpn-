@@ -6,6 +6,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -98,12 +100,12 @@ fun HomeScreen(
     onToggle: () -> Unit,
     onProfile: () -> Unit,
     onPickServer: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val palette = LocalPalette.current
     val state by VpnStatus.state.collectAsStateWithLifecycle()
     val ip by VpnStatus.ip.collectAsStateWithLifecycle()
     val pings by VpnStatus.pings.collectAsStateWithLifecycle()
-    val since by VpnStatus.connectedSince.collectAsStateWithLifecycle()
     val fallbackNote by VpnStatus.fallbackNote.collectAsStateWithLifecycle()
     val profiles by ProfileStore.profiles.collectAsStateWithLifecycle()
     val prefs by UserPrefs.state.collectAsStateWithLifecycle()
@@ -114,15 +116,6 @@ fun HomeScreen(
     val hasServers = profiles.isNotEmpty()
     val picked: Profile? = if (prefs.selectedId.isEmpty()) null else profiles.firstOrNull { it.id == prefs.selectedId }
     val inUse: Profile? = (state as? VpnState.Connected)?.let { st -> profiles.firstOrNull { it.id == st.profileId } } ?: picked
-
-    // Clock for the uptime line; it ticks only while connected.
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(connected) {
-        while (connected) {
-            now = System.currentTimeMillis()
-            delay(1000)
-        }
-    }
 
     // Without servers the main buttons lead to the Servers screen instead of failing to connect.
     val primaryAction = if (!hasServers && !active) onPickServer else onToggle
@@ -135,37 +128,34 @@ fun HomeScreen(
         VpnState.Disconnected -> if (hasServers) "CONNECT" to "Tap to connect" else "ADD A SERVER" to "Open Locations, then tap +"
     }
 
-    val orbLevel = when {
-        connected -> 1f
-        connecting -> 0.6f
-        state is VpnState.Paused -> 0.25f
-        else -> 0.1f
+    val ringMode = when (state) {
+        is VpnState.Connected -> RingMode.CONNECTED
+        is VpnState.Connecting -> RingMode.CONNECTING
+        VpnState.Paused -> RingMode.PAUSED
+        else -> RingMode.OFF
     }
 
     Column(
         modifier = Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        TopBar(initial = prefs.email.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "U", onProfile = onProfile)
-        Spacer(Modifier.height(12.dp))
-        StatusPill(state)
+        TopBar(onProfile = onProfile, onSettings = onSettings)
+        Spacer(Modifier.height(14.dp))
+        StatusCapsule(state)
 
-        BoxWithConstraints(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+        Box(
+            modifier = Modifier.weight(1f).fillMaxWidth().heightIn(min = 240.dp).padding(vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val side = minOf(minOf(maxWidth, maxHeight), 440.dp)
-            EternalOrb(
-                level = orbLevel,
-                animate = active || state is VpnState.Paused,
+            SignalRing(
+                mode = ringMode,
                 palette = palette,
                 description = "$title. $subtitle",
                 onClick = primaryAction,
-                orbSize = side,
             )
         }
 
-        PrimaryButton(title = title, subtitle = subtitle, onClick = primaryAction)
+        PrimaryButton(title = title, subtitle = subtitle, mode = ringMode, failed = state is VpnState.Failed, onClick = primaryAction)
         if (!fallbackNote.isNullOrBlank()) {
             Spacer(Modifier.height(8.dp))
             Text(
@@ -177,7 +167,7 @@ fun HomeScreen(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
 
         val connectedState = state as? VpnState.Connected
         val location = if (connectedState != null) {
@@ -187,34 +177,33 @@ fun HomeScreen(
             picked?.protocol?.uppercase() ?: "Fastest working server"
         }
         Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
         ) {
             InfoCard(
                 label = if (connected) "ACTIVE SERVER" else "SELECTED SERVER",
-                trailing = ip?.takeIf { connected }?.let { flagEmoji(it.countryCode) },
+                flag = ip?.takeIf { connected }?.let { flagEmoji(it.countryCode) },
                 value = connectedState?.profileName ?: picked?.name ?: "Smart Connect",
                 detail = location,
-                footer = if (connected) "Uptime ${uptimeText(since, now)}" else "Tap to change",
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = onPickServer,
             )
             InfoCard(
                 label = "PROTOCOL",
-                trailing = null,
+                flag = null,
                 value = inUse?.protocol?.uppercase() ?: "None yet",
                 detail = when {
                     inUse == null -> "Add a server"
                     inUse.isCisco -> "Cisco Secure Client"
-                    else -> inUse.transports().joinToString(" / ") { it.uppercase() }
-                },
-                footer = when {
-                    connectedState != null && connectedState.latencyMs > 0 -> "Latency ${connectedState.latencyMs} ms"
-                    inUse != null && (pings.ms[inUse.id] ?: -1) > 0 -> "Ping ${pings.ms[inUse.id]} ms"
-                    else -> "Not connected"
+                    else -> inUse.transports().joinToString(" / ") { it.uppercase() } +
+                        when {
+                            connectedState != null && connectedState.latencyMs > 0 -> " · ${connectedState.latencyMs} ms"
+                            (pings.ms[inUse.id] ?: -1) > 0 -> " · ${pings.ms[inUse.id]} ms"
+                            else -> ""
+                        }
                 },
                 modifier = Modifier.weight(1f).fillMaxHeight(),
-                onClick = null,
+                onClick = onSettings,
             )
         }
         Spacer(Modifier.height(12.dp))
@@ -223,170 +212,207 @@ fun HomeScreen(
 
 // ------------------------------------------------------------------ Pieces
 
-/** Profile avatar on the left, the wordmark in the middle. Settings live in the tab bar below. */
+/** Profile on the left, the wordmark in the middle, settings on the right. */
 @Composable
-private fun TopBar(initial: String, onProfile: () -> Unit) {
+private fun TopBar(onProfile: () -> Unit, onSettings: () -> Unit) {
     val palette = LocalPalette.current
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(palette.glow)
-                .semantics { contentDescription = "Profile" }
-                .clickable(role = Role.Button, onClick = onProfile),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(initial, color = palette.onGlow, style = MaterialTheme.typography.titleMedium)
-        }
+        RoundIconButton(LineIcons.Profile, "Profile", onProfile)
         Text(
             "ETERNAL",
             color = palette.text,
-            style = MaterialTheme.typography.titleLarge,
-            letterSpacing = 4.sp,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 3.9.sp,
             textAlign = TextAlign.Center,
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.width(48.dp))
+        RoundIconButton(LineIcons.Gear, "Settings", onSettings)
     }
 }
 
 @Composable
-private fun StatusPill(state: VpnState) {
+private fun RoundIconButton(icon: List<IconStroke>, description: String, onClick: () -> Unit) {
+    val palette = LocalPalette.current
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .glass(CircleShape)
+            .semantics { contentDescription = description }
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        LineIcon(icon, tint = palette.text.copy(alpha = 0.85f), size = 18.dp)
+    }
+}
+
+@Composable
+private fun StatusCapsule(state: VpnState) {
     val palette = LocalPalette.current
     val text = when (state) {
-        is VpnState.Connected -> "ETERNAL CONNECTION \u2022 ACTIVE"
-        is VpnState.Connecting -> "ETERNAL CONNECTION \u2022 CONNECTING"
-        is VpnState.Failed -> "ETERNAL CONNECTION \u2022 FAILED"
-        VpnState.Paused -> "ETERNAL CONNECTION \u2022 PAUSED"
-        VpnState.Disconnected -> "ETERNAL CONNECTION \u2022 OFF"
+        is VpnState.Connected -> "CONNECTED"
+        is VpnState.Connecting -> "ESTABLISHING TUNNEL"
+        is VpnState.Failed -> "CONNECTION FAILED"
+        VpnState.Paused -> "PAUSED"
+        VpnState.Disconnected -> "DISCONNECTED"
     }
     val dot = when (state) {
-        is VpnState.Connected -> palette.ok
-        is VpnState.Connecting -> palette.warn
-        is VpnState.Failed -> MaterialTheme.colorScheme.error
+        is VpnState.Connected -> palette.ringMid
+        is VpnState.Connecting -> palette.glow
+        is VpnState.Failed -> palette.danger
         VpnState.Paused -> palette.warn
-        VpnState.Disconnected -> palette.muted
+        VpnState.Disconnected -> palette.muted.copy(alpha = 0.6f)
     }
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = palette.surface,
-        border = BorderStroke(1.dp, palette.text.copy(alpha = 0.18f)),
+    val label = when (state) {
+        is VpnState.Connected -> palette.text
+        is VpnState.Connecting -> if (palette.isLight) palette.glow else palette.highlight
+        else -> palette.muted
+    }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .glass(RoundedCornerShape(50))
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text,
-                color = palette.text,
-                style = MaterialTheme.typography.labelMedium,
-                letterSpacing = 0.8.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        Canvas(Modifier.size(14.dp)) {
+            drawCircle(
+                brush = Brush.radialGradient(0f to dot.copy(alpha = 0.55f), 1f to Color.Transparent),
+                radius = size.minDimension / 2f,
             )
+            drawCircle(color = dot, radius = 3.dp.toPx())
         }
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text,
+            color = label,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.7.sp,
+            maxLines = 1,
+        )
     }
 }
 
-/** The one obvious action. Its words follow the real connection state. */
+private class ButtonStyle(val fill: Brush, val border: Color, val title: Color, val hint: Color)
+
+/** The one obvious action. Its words and colors follow the real connection state. */
 @Composable
-private fun PrimaryButton(title: String, subtitle: String, onClick: () -> Unit) {
+private fun PrimaryButton(title: String, subtitle: String, mode: RingMode, failed: Boolean, onClick: () -> Unit) {
     val palette = LocalPalette.current
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = palette.glow,
+    val shape = RoundedCornerShape(16.dp)
+    val glow = palette.glow
+    val bg = palette.background
+    val style = when {
+        mode == RingMode.CONNECTED -> ButtonStyle(
+            Brush.linearGradient(listOf(mix(glow, Color.Black, 0.15f), mix(glow, palette.ringMid, 0.12f), mix(glow, palette.ringMid, 0.60f))),
+            palette.highlight.copy(alpha = 0.22f),
+            palette.onGlow,
+            palette.onGlow.copy(alpha = 0.85f),
+        )
+        mode == RingMode.CONNECTING -> ButtonStyle(
+            Brush.linearGradient(listOf(mix(glow, bg, 0.78f), mix(glow, bg, 0.45f), mix(glow, bg, 0.18f))),
+            palette.highlight.copy(alpha = 0.16f),
+            palette.text,
+            palette.text.copy(alpha = 0.75f),
+        )
+        else -> ButtonStyle(
+            Brush.linearGradient(listOf(palette.surfaceHigh.copy(alpha = 0.9f), palette.surface.copy(alpha = 0.95f))),
+            if (failed) palette.danger.copy(alpha = 0.6f) else glow.copy(alpha = 0.40f),
+            palette.text,
+            palette.muted,
+        )
+    }
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
+            .clip(shape)
+            .background(style.fill, shape)
+            .border(1.dp, style.border, shape)
             .semantics { contentDescription = "$title. $subtitle" }
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                title,
-                color = palette.onGlow,
-                style = MaterialTheme.typography.titleMedium,
-                letterSpacing = 1.sp,
-                maxLines = 1,
-            )
-            Text(
-                subtitle,
-                color = palette.onGlow.copy(alpha = 0.8f),
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            title,
+            color = style.title,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 2.sp,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            subtitle,
+            color = style.hint,
+            fontSize = 11.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 @Composable
 private fun InfoCard(
     label: String,
-    trailing: String?,
+    flag: String?,
     value: String,
     detail: String,
-    footer: String,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)?,
 ) {
     val palette = LocalPalette.current
+    val shape = RoundedCornerShape(16.dp)
     val click = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = palette.surface,
-        border = BorderStroke(1.dp, palette.text.copy(alpha = 0.12f)),
-        modifier = modifier.heightIn(min = 132.dp).then(click),
+    Column(
+        modifier = modifier
+            .heightIn(min = 82.dp)
+            .clip(shape)
+            .glass(shape)
+            .then(click)
+            .padding(14.dp),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    label,
-                    color = palette.muted,
-                    style = MaterialTheme.typography.labelSmall,
-                    letterSpacing = 0.8.sp,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                )
-                if (trailing != null) Text(trailing, style = MaterialTheme.typography.titleMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                label,
+                color = palette.muted,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.2.sp,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+            )
+            if (onClick != null) LineIcon(LineIcons.ChevronRight, tint = palette.muted.copy(alpha = 0.8f), size = 14.dp, strokeWidth = 2f)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (flag != null) {
+                Text(flag, fontSize = 14.sp)
+                Spacer(Modifier.width(8.dp))
             }
-            Spacer(Modifier.height(10.dp))
             Text(
                 value,
                 color = palette.text,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                detail,
-                color = palette.muted,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(10.dp))
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.text.copy(alpha = 0.12f)))
-            Spacer(Modifier.height(8.dp))
-            Text(
-                footer,
-                color = palette.muted,
-                style = MaterialTheme.typography.bodySmall,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            detail,
+            color = palette.muted,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

@@ -1,7 +1,8 @@
 package app.smartvpn.data
 
-/** The five themes. Each has a dark and a light palette; the colors live in ui/Palette.kt. */
+/** The six themes. Each has a dark and a light palette; the colors live in ui/Palette.kt. */
 enum class AppTheme(val label: String, val tagline: String) {
+    SIGNAL("Signal", "Violet"),
     OBSIDIAN("Obsidian", "Smoked glass"),
     HANA("Hana", "Ember"),
     SHAPA("Shapa", "Abyss"),

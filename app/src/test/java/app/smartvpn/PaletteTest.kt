@@ -38,6 +38,7 @@ class PaletteTest {
             assertEquals("$t accent", c(accent), p.glow)
             assertEquals("$t text", c(text), p.text)
         }
+        check(AppTheme.SIGNAL, 0xFF030817, 0xFF09142A, 0xFF0F1D3A, 0xFF762BFF, 0xFFF4F5FA)
         check(AppTheme.OBSIDIAN, 0xFF101114, 0xFF191A1F, 0xFF24252B, 0xFFFF7138, 0xFFF5F3F0)
         check(AppTheme.HANA, 0xFF161316, 0xFF211B20, 0xFF30252B, 0xFFFF6D29, 0xFFFFFFFF)
         check(AppTheme.SHAPA, 0xFF071A2B, 0xFF10283C, 0xFF193A50, 0xFF16A6B6, 0xFFE5FFF5)
@@ -55,6 +56,7 @@ class PaletteTest {
             assertEquals("$t accent", c(accent), p.glow)
             assertEquals("$t text", c(text), p.text)
         }
+        check(AppTheme.SIGNAL, 0xFFF6F4FC, 0xFFFFFFFF, 0xFFECE8F7, 0xFF6A1FE0, 0xFF1A1033)
         check(AppTheme.OBSIDIAN, 0xFFF4F3F0, 0xFFFFFFFF, 0xFFE9E8E4, 0xFFD95725, 0xFF191A1F)
         check(AppTheme.HANA, 0xFFF7F1ED, 0xFFFFFFFF, 0xFFEFE3DC, 0xFFD95625, 0xFF211B20)
         check(AppTheme.SHAPA, 0xFFF0F5F7, 0xFFFFFFFF, 0xFFDFEBEF, 0xFF087E91, 0xFF10283C)
@@ -77,6 +79,12 @@ class PaletteTest {
         assertEquals(c(0xFF3A506B), paletteFor(AppTheme.AYTAN, true).glowSecondary)
         assertEquals(c(0xFF8A9DB2), paletteFor(AppTheme.AYTAN, false).glowSecondary)
         assertEquals(c(0xFFF6E8DC), paletteFor(AppTheme.OBSIDIAN, true).highlight)
+        // Signal: the violet and magenta of the supplied design
+        assertEquals(c(0xFFF3C7FF), paletteFor(AppTheme.SIGNAL, true).highlight)
+        assertEquals(c(0xFFD946EF), paletteFor(AppTheme.SIGNAL, true).glowSecondary)
+        assertEquals(c(0xFFD946EF), paletteFor(AppTheme.SIGNAL, true).ringMid)
+        assertEquals(c(0xFF8B94B0), paletteFor(AppTheme.SIGNAL, true).muted)
+        assertEquals(c(0xFF241044), paletteFor(AppTheme.SIGNAL, true).orbDeep)
     }
 
     @Test

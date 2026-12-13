@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -89,7 +90,7 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
             ) {
                 // ---- Appearance (first: mode, themes, then font)
                 item {
-                    Section("Mode", "Light or dark. The sphere keeps the same shape and motion in both.") {
+                    Section("Mode", "Light or dark. The ring keeps the same shape and motion in both.") {
                         app.smartvpn.data.ThemeMode.entries.forEach { m ->
                             OptionRow(
                                 selected = prefs.mode == m,
@@ -299,16 +300,14 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
 
 @Composable
 private fun Section(title: String, subtitle: String, content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().animateContentSize(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier = Modifier.fillMaxWidth().animateContentSize().clip(shape).glass(shape).padding(14.dp),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(6.dp))
-            content()
-        }
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(6.dp))
+        content()
     }
 }
 

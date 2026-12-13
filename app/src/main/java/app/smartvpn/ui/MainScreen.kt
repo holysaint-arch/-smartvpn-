@@ -168,6 +168,7 @@ fun MainScreen(
                         },
                         onProfile = { page = "profile" },
                         onPickServer = { page = "plans" },
+                        onSettings = { page = "settings" },
                     )
                 }
             }

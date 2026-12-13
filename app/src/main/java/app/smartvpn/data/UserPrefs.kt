@@ -31,7 +31,7 @@ data class Prefs(
     val sort: SortMode = SortMode.MANUAL,
     /** "personal" or "original" (the app's own servers, not available yet). */
     val source: String = "personal",
-    val theme: AppTheme = AppTheme.OBSIDIAN,
+    val theme: AppTheme = AppTheme.SIGNAL,
     val mode: ThemeMode = ThemeMode.SYSTEM,
     /** false = Neue Montreal (default, needs the font files); true = the phone's own system font. */
     val systemFont: Boolean = false,
@@ -81,12 +81,18 @@ object UserPrefs {
             ipMode = runCatching { IpMode.valueOf(p.getString("ip", "ADAPTIVE")!!) }.getOrDefault(IpMode.ADAPTIVE),
             sort = runCatching { SortMode.valueOf(p.getString("sort", "MANUAL")!!) }.getOrDefault(SortMode.MANUAL),
             source = p.getString("source", "personal") ?: "personal",
-            theme = runCatching { AppTheme.valueOf(p.getString("theme", "OBSIDIAN")!!) }.getOrDefault(AppTheme.OBSIDIAN),
+            theme = runCatching { AppTheme.valueOf(p.getString("theme", "SIGNAL")!!) }.getOrDefault(AppTheme.SIGNAL),
             mode = runCatching { ThemeMode.valueOf(p.getString("mode", "SYSTEM")!!) }.getOrDefault(ThemeMode.SYSTEM),
             systemFont = p.getBoolean("sysfont", false),
             selectedId = p.getString("selected", "") ?: "",
             fallback = p.getBoolean("fallback", true),
         )
+        // The Signal design arrives once, on the first start after the update: it becomes the theme (dark, as
+        // designed). After that the user's own choice is never overwritten.
+        if (p.getInt("design", 0) < 1) {
+            edit { it.copy(theme = AppTheme.SIGNAL, mode = ThemeMode.DARK) }
+            p.edit().putInt("design", 1).apply()
+        }
     }
 
     @Synchronized

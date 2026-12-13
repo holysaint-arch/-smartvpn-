@@ -18,7 +18,7 @@ import app.smartvpn.data.AppTheme
  * and checked for contrast in PaletteTest.
  *
  * Names: [glow] is the accent, [glowSecondary] the secondary color, [surfaceHigh] the elevated surface.
- * The orb* colors only tint the sphere. Its shape and motion never depend on the palette.
+ * The orb* colors only tint the signal ring. Its shape and motion never depend on the palette.
  */
 data class Palette(
     val theme: AppTheme,
@@ -35,8 +35,8 @@ data class Palette(
     /** Text and icons drawn on top of a [glow] fill. Near-black or white, whichever reads better. */
     val onGlow: Color,
     /**
-     * Sphere colors. orbDeep, orbEnergy and orbGlint are the three colors the animations in assets/orb were
-     * baked with (shadow, body, highlight). orbBase is the dark disc under the sphere in light mode.
+     * Ring colors. orbDeep, orbEnergy and orbGlint are the tail, body and tip of the signal ring (with [ringMid]
+     * between body and tip). orbBase is only kept for the tests; the ring needs no disc under it.
      */
     val orbBase: Color,
     val orbDeep: Color,
@@ -45,13 +45,15 @@ data class Palette(
     /** Particles, specks and the halo are drawn on the page itself, so they must show on its background. */
     val orbSpark: Color,
     val orbHalo: Color,
+    /** The middle color of the signal ring's gradient, between [orbEnergy] and [orbGlint]. */
+    val ringMid: Color,
     val ok: Color,
     val warn: Color,
     val danger: Color,
     val fonts: FontFamily,
 )
 
-val LocalPalette = staticCompositionLocalOf { paletteFor(AppTheme.OBSIDIAN, dark = true) }
+val LocalPalette = staticCompositionLocalOf { paletteFor(AppTheme.SIGNAL, dark = true) }
 
 /** Straight blend in sRGB (the same maths the contrast test uses). */
 internal fun mix(a: Color, b: Color, t: Float): Color = Color(
@@ -115,6 +117,7 @@ private fun pal(
     orbGlint = orbGlint,
     orbSpark = orbSpark,
     orbHalo = orbHalo,
+    ringMid = mix(orbEnergy, orbGlint, 0.5f),
     ok = if (light) Color(0xFF166534) else Color(0xFF4ADE80),
     warn = if (light) Color(0xFF92400E) else Color(0xFFFFB020),
     danger = if (light) Color(0xFFB3261E) else Color(0xFFFF8A80),
@@ -126,6 +129,24 @@ private fun pal(
  * In light mode the sphere stays a dark glass object with the bright energy inside it, so it reads on a pale page.
  */
 fun paletteFor(theme: AppTheme, dark: Boolean = true): Palette = when (theme) {
+    // Signal: the violet design. Flat midnight page (the ring supplies the light), violet accent, magenta ring.
+    AppTheme.SIGNAL -> if (dark) {
+        val bg = Color(0xFF030817)
+        val magenta = Color(0xFFD946EF)
+        val pink = Color(0xFFF3C7FF)
+        pal(theme, false, bg, Color(0xFF09142A), Color(0xFF0F1D3A), Color(0xFF762BFF), magenta, pink, Color(0xFFF4F5FA),
+            orbBase = bg, orbDeep = Color(0xFF241044), orbEnergy = Color(0xFF762BFF),
+            orbGlint = pink, orbSpark = pink, orbHalo = Color(0xFF762BFF))
+            .copy(backgroundGlow = bg, muted = Color(0xFF8B94B0), ringMid = magenta)
+    } else {
+        val base = Color(0xFF0A1430)
+        val magenta = Color(0xFFB02FC9)
+        val bg = Color(0xFFF6F4FC)
+        pal(theme, true, bg, Color(0xFFFFFFFF), Color(0xFFECE8F7), Color(0xFF6A1FE0), magenta, Color(0xFFEADBFF), Color(0xFF1A1033),
+            orbBase = base, orbDeep = Color(0xFF241044), orbEnergy = Color(0xFF762BFF),
+            orbGlint = Color(0xFFF3C7FF), orbSpark = Color(0xFF6A1FE0), orbHalo = Color(0xFF6A1FE0))
+            .copy(backgroundGlow = bg, ringMid = magenta)
+    }
     AppTheme.OBSIDIAN -> if (dark) {
         val bg = Color(0xFF101114)
         val accent = Color(0xFFFF7138)

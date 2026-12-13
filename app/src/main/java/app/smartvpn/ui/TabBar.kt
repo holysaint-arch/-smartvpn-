@@ -1,107 +1,103 @@
 package app.smartvpn.ui
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
-/** Bottom navigation: Eternal (home), Locations (servers), Stats, Settings. */
+/**
+ * Bottom navigation of the Signal design: Eternal (home), Locations (servers), Stats, Settings.
+ * The selected destination gets a soft accent pill behind its icon.
+ */
 @Composable
 fun EternalTabBar(selected: String, onSelect: (String) -> Unit) {
     val palette = LocalPalette.current
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = palette.surface,
-        border = BorderStroke(1.dp, palette.text.copy(alpha = 0.12f)),
-        modifier = Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth(),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.background.copy(alpha = 0.95f)),
     ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(if (palette.isLight) palette.text.copy(alpha = 0.08f) else palette.highlight.copy(alpha = 0.07f)),
+        )
         Row(
-            modifier = Modifier.padding(6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            modifier = Modifier
+                .navigationBarsPadding()
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TabItem("Eternal", selected == "home", { onSelect("home") }) { tint ->
-                Icon(Icons.Filled.Home, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-            }
-            TabItem("Locations", selected == "plans", { onSelect("plans") }) { tint ->
-                Icon(Icons.Filled.LocationOn, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-            }
-            TabItem("Stats", selected == "stats", { onSelect("stats") }) { tint -> BarsIcon(tint) }
-            TabItem("Settings", selected == "settings", { onSelect("settings") }) { tint ->
-                Icon(Icons.Filled.Settings, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-            }
+            TabItem("Eternal", LineIcons.Eternal, selected == "home") { onSelect("home") }
+            TabItem("Locations", LineIcons.Globe, selected == "plans") { onSelect("plans") }
+            TabItem("Stats", LineIcons.Pulse, selected == "stats") { onSelect("stats") }
+            TabItem("Settings", LineIcons.Sliders, selected == "settings") { onSelect("settings") }
         }
     }
 }
 
 @Composable
-private fun RowScope.TabItem(
-    label: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    icon: @Composable (Color) -> Unit,
-) {
+private fun RowScope.TabItem(label: String, icon: List<IconStroke>, isSelected: Boolean, onClick: () -> Unit) {
     val palette = LocalPalette.current
-    val tint = if (isSelected) palette.onGlow else palette.muted
+    val pill = RoundedCornerShape(50)
+    // On a pale page the pink highlight would vanish, so the accent itself is the icon color there.
+    val iconTint = when {
+        !isSelected -> palette.muted
+        palette.isLight -> palette.glow
+        else -> palette.highlight
+    }
     Column(
         modifier = Modifier
             .weight(1f)
-            .clip(RoundedCornerShape(22.dp))
-            .background(if (isSelected) palette.glow else Color.Transparent)
+            .clip(RoundedCornerShape(16.dp))
             .semantics { selected = isSelected }
             .clickable(role = Role.Tab, onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 4.dp),
+            .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        icon(tint)
-        Text(label, color = tint, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** Three rising bars; the core icon set has no chart icon. */
-@Composable
-private fun BarsIcon(tint: Color) {
-    Canvas(modifier = Modifier.size(22.dp)) {
-        val w = size.width / 5f
-        val heights = listOf(0.45f, 0.75f, 1f)
-        heights.forEachIndexed { i, hFrac ->
-            val h = size.height * hFrac * 0.9f
-            drawRoundRect(
-                color = tint,
-                topLeft = Offset(w * (i * 1.6f + 0.2f), size.height - h),
-                size = Size(w, h),
-                cornerRadius = CornerRadius(w / 2f, w / 2f),
-            )
+        Box(
+            modifier = Modifier
+                .clip(pill)
+                .background(if (isSelected) palette.glow.copy(alpha = 0.20f) else Color.Transparent, pill)
+                .border(1.dp, if (isSelected) palette.glow.copy(alpha = 0.35f) else Color.Transparent, pill)
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            LineIcon(icon, tint = iconTint, size = 17.dp, strokeWidth = if (isSelected) 1.85f else 1.75f)
         }
+        Text(
+            label,
+            color = if (isSelected) palette.text else palette.muted,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
