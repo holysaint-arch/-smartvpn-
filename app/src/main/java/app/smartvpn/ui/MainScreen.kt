@@ -129,16 +129,16 @@ fun MainScreen(
 
     BackHandler(enabled = page != "home") { page = "home" }
 
-    // One background for every page, so it does not jump when the tab bar appears or goes.
-    val strength by animateFloatAsState(
-        if (page != "home") 0.16f else if (state is VpnState.Connected) 1f else if (state is VpnState.Connecting) 0.65f else 0.30f,
-        tween(1400, easing = FastOutSlowInEasing),
-        label = "bg",
-    )
+    // One moving background for every page, so it does not jump when the tab bar appears or goes.
+    val intensity = when (state) {
+        is VpnState.Connected -> 1f
+        is VpnState.Connecting -> 1.25f
+        else -> 0.42f
+    }
     val showBar = page != "profile"
 
     Box(modifier = Modifier.fillMaxSize().background(LocalPalette.current.background)) {
-        AppBackground(strength = strength)
+        IridescentBackground(targetIntensity = intensity)
         Column(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier

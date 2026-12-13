@@ -58,7 +58,7 @@ fun StatsScreen() {
 
     Column(modifier = Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 20.dp)) {
         Text(
-            "Stats",
+            "Activity",
             color = palette.text,
             fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
@@ -162,6 +162,7 @@ private fun StatTile(label: String, value: String, modifier: Modifier = Modifier
             color = palette.text,
             fontSize = 20.sp,
             fontWeight = FontWeight.SemiBold,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

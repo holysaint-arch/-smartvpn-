@@ -1,17 +1,16 @@
 package app.smartvpn.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,35 +27,26 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Bottom navigation of the Signal design: Eternal (home), Locations (servers), Stats, Settings.
- * The selected destination gets a soft accent pill behind its icon.
+ * The bottom dock: a rounded frosted pill with Home, Locations, Activity and Settings.
+ * The selected item gets a soft white fill.
  */
 @Composable
 fun EternalTabBar(selected: String, onSelect: (String) -> Unit) {
-    val palette = LocalPalette.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(palette.background.copy(alpha = 0.95f)),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(if (palette.isLight) palette.text.copy(alpha = 0.08f) else palette.highlight.copy(alpha = 0.07f)),
-        )
+    val dock = RoundedCornerShape(50)
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
         Row(
             modifier = Modifier
-                .navigationBarsPadding()
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .clip(dock)
+                .glassDock(dock)
+                .padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TabItem("Eternal", LineIcons.Eternal, selected == "home") { onSelect("home") }
+            TabItem("Home", LineIcons.Home, selected == "home") { onSelect("home") }
             TabItem("Locations", LineIcons.Globe, selected == "plans") { onSelect("plans") }
-            TabItem("Stats", LineIcons.Pulse, selected == "stats") { onSelect("stats") }
-            TabItem("Settings", LineIcons.Sliders, selected == "settings") { onSelect("settings") }
+            TabItem("Activity", LineIcons.Pulse, selected == "stats") { onSelect("stats") }
+            TabItem("Settings", LineIcons.Gear, selected == "settings") { onSelect("settings") }
         }
     }
 }
@@ -65,39 +55,27 @@ fun EternalTabBar(selected: String, onSelect: (String) -> Unit) {
 private fun RowScope.TabItem(label: String, icon: List<IconStroke>, isSelected: Boolean, onClick: () -> Unit) {
     val palette = LocalPalette.current
     val pill = RoundedCornerShape(50)
-    // On a pale page the pink highlight would vanish, so the accent itself is the icon color there.
-    val iconTint = when {
-        !isSelected -> palette.muted
-        palette.isLight -> palette.glow
-        else -> palette.highlight
-    }
-    Column(
+    val tint = if (isSelected) palette.text else palette.text.copy(alpha = 0.60f)
+    Row(
         modifier = Modifier
             .weight(1f)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(pill)
+            .background(if (isSelected) Color.White.copy(alpha = 0.14f) else Color.Transparent, pill)
             .semantics { selected = isSelected }
             .clickable(role = Role.Tab, onClick = onClick)
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .clip(pill)
-                .background(if (isSelected) palette.glow.copy(alpha = 0.20f) else Color.Transparent, pill)
-                .border(1.dp, if (isSelected) palette.glow.copy(alpha = 0.35f) else Color.Transparent, pill)
-                .padding(horizontal = 14.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            LineIcon(icon, tint = iconTint, size = 17.dp, strokeWidth = if (isSelected) 1.85f else 1.75f)
-        }
+        LineIcon(icon, tint = tint, size = 16.dp, strokeWidth = 1.5f)
+        Spacer(Modifier.width(5.dp))
         Text(
             label,
-            color = if (isSelected) palette.text else palette.muted,
-            fontSize = 10.5.sp,
+            color = tint,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            overflow = TextOverflow.Clip,
         )
     }
 }

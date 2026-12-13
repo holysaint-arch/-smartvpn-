@@ -24,12 +24,22 @@ class IconStroke(val d: String, val dash: FloatArray? = null)
 private fun circle(cx: Float, cy: Float, r: Float): String =
     "M${cx + r} ${cy}a$r $r 0 1 1 ${-2 * r} 0a$r $r 0 1 1 ${2 * r} 0"
 
-/** The icons of the Signal design, as thin strokes with round caps. */
+/** The icons of the glass design, as thin 1.5 strokes with round caps. */
 object LineIcons {
-    val Profile = listOf(
-        IconStroke(circle(12f, 8.5f, 3.5f)),
-        IconStroke("M5.5 19.5c1.4-3.1 4-4.5 6.5-4.5s5.1 1.4 6.5 4.5"),
+    val Account = listOf(
+        IconStroke(circle(12f, 8f, 4f)),
+        IconStroke("M5 20a7 7 0 0 1 14 0"),
     )
+
+    val Home = listOf(IconStroke("M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"))
+
+    val Globe = listOf(
+        IconStroke(circle(12f, 12f, 9f)),
+        IconStroke("M3.6 9h16.8M3.6 15h16.8"),
+        IconStroke("M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"),
+    )
+
+    val Pulse = listOf(IconStroke("M22 12L18 12L15 20L9 4L6 12L2 12"))
 
     val Gear = listOf(
         IconStroke(circle(12f, 12f, 3f)),
@@ -43,28 +53,22 @@ object LineIcons {
         ),
     )
 
-    /** Eternal: two dashed rings. */
-    val Eternal = listOf(
-        IconStroke(circle(12f, 12f, 8.5f), floatArrayOf(36f, 16f)),
-        IconStroke(circle(12f, 12f, 4.5f), floatArrayOf(18f, 10f)),
+    val Power = listOf(
+        IconStroke("M12 3v8"),
+        IconStroke("M18.36 6.64a9 9 0 1 1-12.73 0"),
     )
 
-    /** Locations: a globe. */
-    val Globe = listOf(
-        IconStroke(circle(12f, 12f, 9f)),
-        IconStroke("M3.6 9h16.8M3.6 15h16.8"),
-        IconStroke("M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"),
+    val Shield = listOf(IconStroke("M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"))
+
+    val Eye = listOf(
+        IconStroke("M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"),
+        IconStroke(circle(12f, 12f, 3f)),
     )
 
-    /** Stats: a pulse line. */
-    val Pulse = listOf(IconStroke("M22 12L18 12L15 20L9 4L6 12L2 12"))
-
-    /** Settings: two sliders (the lines stop where the knobs sit, so no fill is needed). */
-    val Sliders = listOf(
-        IconStroke("M4 7H7M11 7H20"),
-        IconStroke(circle(9f, 7f, 2f)),
-        IconStroke("M4 17H13M17 17H20"),
-        IconStroke(circle(15f, 17f, 2f)),
+    val EyeOff = listOf(
+        IconStroke("M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"),
+        IconStroke("M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"),
+        IconStroke("M1 1L23 23"),
     )
 
     val ChevronRight = listOf(IconStroke("M9 18l6-6-6-6"))
@@ -77,7 +81,7 @@ fun LineIcon(
     tint: Color,
     size: Dp,
     modifier: Modifier = Modifier,
-    strokeWidth: Float = 1.75f,
+    strokeWidth: Float = 1.5f,
 ) {
     val paths = remember(strokes) { strokes.map { PathParser().parsePathString(it.d).toPath() } }
     Canvas(modifier = modifier.size(size)) {
