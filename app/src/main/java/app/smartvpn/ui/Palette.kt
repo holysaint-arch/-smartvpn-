@@ -58,21 +58,21 @@ internal fun contrastRatio(a: Color, b: Color): Double {
 
 /** Pure (no Android classes), so it works in unit tests. */
 fun eternalPalette(): Palette {
-    val bg = Color(0xFF050507)
+    // Pure black and white. The design uses no accent color at all; hierarchy comes from white, grey and borders.
     val white = Color(0xFFFFFFFF)
     return Palette(
-        background = bg,
-        surface = Color(0xFF14161F),
-        surfaceHigh = Color(0xFF1C1F2B),
-        glow = Color(0xFF7DD3FC),
-        glowSecondary = Color(0xFFFDBA74),
+        background = Color(0xFF000000),
+        surface = Color(0xFF090909),
+        surfaceHigh = Color(0xFF111111),
+        glow = white,
+        glowSecondary = Color(0xFFA0A0A0),
         highlight = white,
         text = white,
-        muted = mix(white, bg, 0.38f),
-        onGlow = Color(0xFF0B0B0F),
-        ok = Color(0xFF6EE7B7),
-        warn = Color(0xFFFCD34D),
-        danger = Color(0xFFFF8A80),
+        muted = Color(0xFFA0A0A0),
+        onGlow = Color(0xFF000000),
+        ok = white,
+        warn = Color(0xFFA0A0A0),
+        danger = white,
         fonts = FontFamily.SansSerif,
     )
 }

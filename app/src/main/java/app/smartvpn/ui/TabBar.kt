@@ -4,78 +4,57 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/**
- * The bottom dock: a rounded frosted pill with Home, Locations, Activity and Settings.
- * The selected item gets a soft white fill.
- */
+/** The bottom bar: exactly three tabs, Home, Stats and Settings. The selected one is white, the others dim grey. */
 @Composable
 fun EternalTabBar(selected: String, onSelect: (String) -> Unit) {
-    val dock = RoundedCornerShape(50)
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxWidth().background(Color.Black)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
         Row(
             modifier = Modifier
+                .navigationBarsPadding()
                 .fillMaxWidth()
-                .clip(dock)
-                .glassDock(dock)
-                .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TabItem("Home", LineIcons.Home, selected == "home") { onSelect("home") }
-            TabItem("Locations", LineIcons.Globe, selected == "plans") { onSelect("plans") }
-            TabItem("Activity", LineIcons.Pulse, selected == "stats") { onSelect("stats") }
-            TabItem("Settings", LineIcons.Gear, selected == "settings") { onSelect("settings") }
+            TabItem("HOME", LineIcons.Home, selected == "home") { onSelect("home") }
+            TabItem("STATS", LineIcons.Bars, selected == "stats") { onSelect("stats") }
+            TabItem("SETTINGS", LineIcons.Gear, selected == "settings") { onSelect("settings") }
         }
     }
 }
 
 @Composable
 private fun RowScope.TabItem(label: String, icon: List<IconStroke>, isSelected: Boolean, onClick: () -> Unit) {
-    val palette = LocalPalette.current
-    val pill = RoundedCornerShape(50)
-    val tint = if (isSelected) palette.text else palette.text.copy(alpha = 0.60f)
-    Row(
+    val tint = if (isSelected) Color.White else Color(0xFF666666)
+    Column(
         modifier = Modifier
-            .weight(1f)
-            .clip(pill)
-            .background(if (isSelected) Color.White.copy(alpha = 0.14f) else Color.Transparent, pill)
             .semantics { selected = isSelected }
             .clickable(role = Role.Tab, onClick = onClick)
-            .padding(vertical = 10.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 20.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        LineIcon(icon, tint = tint, size = 16.dp, strokeWidth = 1.5f)
-        Spacer(Modifier.width(5.dp))
-        Text(
-            label,
-            color = tint,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Clip,
-        )
+        LineIcon(icon, tint = tint, size = 18.dp, strokeWidth = 1.4f)
+        Text(label, color = tint, fontSize = 9.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.8.sp, maxLines = 1)
     }
 }

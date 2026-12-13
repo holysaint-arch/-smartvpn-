@@ -39,6 +39,8 @@ object LineIcons {
         IconStroke("M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"),
     )
 
+    val Bars = listOf(IconStroke("M5 20V13M10 20V7M15 20V11M20 20V4"))
+
     val Pulse = listOf(IconStroke("M22 12L18 12L15 20L9 4L6 12L2 12"))
 
     val Gear = listOf(

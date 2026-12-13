@@ -22,12 +22,13 @@ class PaletteTest {
     @Test
     fun exactColors() {
         val p = eternalPalette()
-        assertEquals(Color(0xFF050507), p.background)
-        assertEquals(Color(0xFF14161F), p.surface)
-        assertEquals(Color(0xFF1C1F2B), p.surfaceHigh)
-        assertEquals(Color(0xFF7DD3FC), p.glow)
-        assertEquals(Color(0xFFFDBA74), p.glowSecondary)
-        assertEquals(Color(0xFF0B0B0F), p.onGlow)
+        assertEquals(Color(0xFF000000), p.background)
+        assertEquals(Color(0xFF090909), p.surface)
+        assertEquals(Color(0xFF111111), p.surfaceHigh)
+        assertEquals(Color(0xFFFFFFFF), p.text)
+        assertEquals(Color(0xFFA0A0A0), p.muted)
+        assertEquals(Color(0xFFFFFFFF), p.glow)
+        assertEquals(Color(0xFF000000), p.onGlow)
     }
 
     @Test
@@ -44,6 +45,6 @@ class PaletteTest {
     fun buttonTextAndAccent() {
         val p = eternalPalette()
         assertTrue("onGlow on glow ${contrast(p.onGlow, p.glow)}", contrast(p.onGlow, p.glow) >= 4.5)
-        assertTrue("glow on background ${contrast(p.glow, p.background)}", contrast(p.glow, p.background) >= 3.0)
+        assertTrue("glow on background ${contrast(p.glow, p.background)}", contrast(p.glow, p.background) >= 7.0)
     }
 }

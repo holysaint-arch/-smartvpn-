@@ -129,16 +129,11 @@ fun MainScreen(
 
     BackHandler(enabled = page != "home") { page = "home" }
 
-    // One moving background for every page, so it does not jump when the tab bar appears or goes.
-    val intensity = when (state) {
-        is VpnState.Connected -> 1f
-        is VpnState.Connecting -> 1.25f
-        else -> 0.42f
-    }
-    val showBar = page != "profile"
+    // Locations and Profile are full pages, like in the design; only the three main pages show the tab bar.
+    val showBar = page != "profile" && page != "plans"
 
     Box(modifier = Modifier.fillMaxSize().background(LocalPalette.current.background)) {
-        IridescentBackground(targetIntensity = intensity)
+        StudioBackground()
         Column(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier

@@ -58,7 +58,7 @@ fun StatsScreen() {
 
     Column(modifier = Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 20.dp)) {
         Text(
-            "Activity",
+            "Stats",
             color = palette.text,
             fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
