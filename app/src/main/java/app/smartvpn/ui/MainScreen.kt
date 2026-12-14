@@ -143,7 +143,7 @@ fun MainScreen(
             ) {
                 when (page) {
                     "settings" -> SettingsScreen(onBack = { page = "home" }, onAddTile = onAddTile)
-                    "plans" -> PlansScreen(
+                    "plans" -> LocationsScreen(
                         onBack = { page = "home" },
                         onConnect = onConnect,
                         onTest = onTest,

@@ -2,6 +2,7 @@ package app.smartvpn.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,15 +22,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -40,8 +45,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.smartvpn.data.AppSettings
 import app.smartvpn.data.Profile
 import app.smartvpn.data.ProfileStore
+import app.smartvpn.data.TransportMode
 import app.smartvpn.data.UserPrefs
 import app.smartvpn.data.isCisco
 import app.smartvpn.vpn.VpnState
@@ -50,7 +57,6 @@ import java.util.Locale
 import kotlin.math.max
 
 private val Mono = FontFamily.Monospace
-private val Hair = Color.White.copy(alpha = 0.12f)
 private val Faint = Color(0xFF666666)
 
 /**
@@ -71,6 +77,9 @@ fun HomeScreen(
     val fallbackNote by VpnStatus.fallbackNote.collectAsStateWithLifecycle()
     val profiles by ProfileStore.profiles.collectAsStateWithLifecycle()
     val prefs by UserPrefs.state.collectAsStateWithLifecycle()
+    val settings by AppSettings.state.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
+    var protocolSheet by remember { mutableStateOf(false) }
 
     val connectedState = state as? VpnState.Connected
     val connected = connectedState != null
@@ -82,6 +91,10 @@ fun HomeScreen(
 
     // Without servers the entity opens Locations instead of failing to connect.
     val primaryAction = if (!hasServers && !active) onPickServer else onToggle
+    val tap = {
+        if (prefs.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        primaryAction()
+    }
 
     val kind = when (state) {
         is VpnState.Connected -> EntityKind.CONNECTED
@@ -106,13 +119,14 @@ fun HomeScreen(
 
     Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
         Header(statusText = statusText, state = state, onProfile = onProfile)
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Hair))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
 
         LivingEntity(
             kind = kind,
             description = "$statusText. $whisper",
-            onClick = primaryAction,
+            onClick = tap,
             modifier = Modifier.weight(1f).fillMaxWidth(),
+            reducedMotion = prefs.reducedMotion,
         )
 
         Column(
@@ -122,8 +136,8 @@ fun HomeScreen(
             Text(
                 whisper,
                 color = palette.muted,
-                fontSize = 10.sp,
-                letterSpacing = 2.4.sp,
+                fontSize = 9.5.sp,
+                letterSpacing = 2.3.sp,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -141,7 +155,7 @@ fun HomeScreen(
             }
             Spacer(Modifier.height(10.dp))
 
-            // One box for the IP and the latency, and nowhere else.
+            // One card for the IP and the latency, and nowhere else.
             val shape16 = RoundedCornerShape(16.dp)
             val latency = when {
                 connectedState != null && connectedState.latencyMs > 0 -> "${connectedState.latencyMs} MS"
@@ -149,7 +163,7 @@ fun HomeScreen(
                 else -> "NOT MEASURED"
             }
             Row(
-                modifier = Modifier.fillMaxWidth().clip(shape16).glass(shape16).padding(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth().clip(shape16).glass(shape16).padding(horizontal = 16.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -157,20 +171,20 @@ fun HomeScreen(
                     Text(
                         if (connected) ip?.ip ?: "FINDING..." else "—",
                         color = palette.text,
-                        fontSize = 11.sp,
+                        fontSize = 11.5.sp,
                         fontFamily = Mono,
                         letterSpacing = 1.3.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Box(Modifier.padding(horizontal = 12.dp).width(1.dp).height(24.dp).background(Hair))
+                Box(Modifier.padding(horizontal = 12.dp).width(1.dp).height(26.dp).background(Hairline))
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                    SmallLabel(if (connected) "SESSION LATENCY" else "LAST MEASURED")
+                    SmallLabel(if (connected) "SESSION LATENCY" else "LAST MEASURED LATENCY")
                     Text(
                         latency,
                         color = if (connected) palette.text else palette.muted,
-                        fontSize = 11.sp,
+                        fontSize = 11.5.sp,
                         fontFamily = Mono,
                         letterSpacing = 1.3.sp,
                         maxLines = 1,
@@ -180,17 +194,17 @@ fun HomeScreen(
             Spacer(Modifier.height(8.dp))
 
             val protocolText = when {
-                inUse == null -> "AUTO"
-                inUse.isCisco -> "CISCO"
-                else -> inUse.protocol.uppercase()
+                connected && inUse != null -> if (inUse.isCisco) "CISCO" else inUse.protocol.uppercase()
+                else -> settings.transport.label.uppercase()
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 QuickButton(
                     label = "PROTOCOL",
                     value = protocolText,
-                    description = "Protocol: $protocolText. Tap to open settings.",
+                    description = "Protocol: $protocolText. Tap to choose a connection type.",
                     modifier = Modifier.weight(1f),
-                    onClick = onSettings,
+                    onClick = { protocolSheet = true },
+                    trailing = { LineIcon(LineIcons.ChevronDown, palette.muted, 12.dp) },
                 )
                 QuickButton(
                     label = "KILL SWITCH",
@@ -198,6 +212,12 @@ fun HomeScreen(
                     description = "Kill switch is ${if (prefs.killSwitch) "enabled" else "disabled"}. Tap to change.",
                     modifier = Modifier.weight(1f),
                     onClick = { UserPrefs.edit { it.copy(killSwitch = !it.killSwitch) } },
+                    trailing = {
+                        Box(
+                            Modifier.size(6.dp).clip(CircleShape)
+                                .then(if (prefs.killSwitch) Modifier.background(Color.White) else Modifier.border(1.dp, Faint, CircleShape)),
+                        )
+                    },
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -205,9 +225,11 @@ fun HomeScreen(
             val sub = when {
                 connectedState != null -> ip?.let { d -> listOf(d.country, d.city).filter { it.isNotEmpty() }.joinToString(" • ") }
                     ?.takeIf { it.isNotEmpty() } ?: protocolText
-                picked != null -> protocolText
+                picked != null -> if (picked.isCisco) "CISCO" else picked.protocol.uppercase()
                 else -> "FASTEST WORKING SERVER"
             }
+            val code = (if (connectedState != null) ip?.countryCode?.takeIf { it.length == 2 } else null)
+                ?: if (picked == null && connectedState == null) "SC" else serverName.filter { it.isLetter() }.take(2).uppercase().ifEmpty { "··" }
             val badge = if (picked != null || connectedState != null) "PERSONAL" else "AUTO"
             val shape = RoundedCornerShape(16.dp)
             Row(
@@ -217,43 +239,66 @@ fun HomeScreen(
                     .glass(shape)
                     .semantics { contentDescription = "Server: $serverName. Tap to change." }
                     .clickable(role = Role.Button, onClick = onPickServer)
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(if (connected) palette.text else palette.muted))
+                val codeShape = RoundedCornerShape(10.dp)
+                Box(
+                    Modifier.size(34.dp).clip(codeShape).background(Color(0xFF111111), codeShape).border(1.dp, Hairline, codeShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(code, color = palette.text, fontSize = 10.sp, fontFamily = Mono, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp)
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        serverName.uppercase(),
+                        serverName,
                         color = palette.text,
-                        fontSize = 11.sp,
+                        fontSize = 13.5.sp,
                         fontWeight = FontWeight.Medium,
-                        letterSpacing = 1.8.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         sub,
                         color = palette.muted,
-                        fontSize = 9.sp,
-                        letterSpacing = 1.6.sp,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 0.6.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                val badgeShape = RoundedCornerShape(4.dp)
-                Text(
-                    badge,
-                    color = palette.muted,
-                    fontSize = 8.sp,
-                    fontFamily = Mono,
-                    letterSpacing = 1.3.sp,
-                    modifier = Modifier.clip(badgeShape).outlinedPill(badgeShape).padding(horizontal = 6.dp, vertical = 2.dp),
-                )
+                Tag(badge)
                 Spacer(Modifier.width(8.dp))
                 LineIcon(LineIcons.ChevronRight, palette.muted, 16.dp)
             }
+        }
+    }
+
+    if (protocolSheet) {
+        ChoiceSheet(title = "CONNECTION TYPE", onDismiss = { protocolSheet = false }) {
+            TransportMode.entries.forEach { mode ->
+                ChoiceRow(
+                    label = mode.label,
+                    hint = when (mode) {
+                        TransportMode.AUTO -> "Use every server (recommended)"
+                        TransportMode.TCP -> "VLESS, VMess, Trojan, Shadowsocks, OpenVPN-TCP. Slower, but passes strict networks."
+                        TransportMode.UDP -> "Hysteria2, WireGuard, Shadowsocks, OpenVPN-UDP. Faster, but some networks block it."
+                    },
+                    selected = settings.transport == mode,
+                    onClick = {
+                        AppSettings.setTransport(mode)
+                        protocolSheet = false
+                    },
+                )
+            }
+            Text(
+                "Applies the next time you connect. A server you picked yourself is always used as it is.",
+                color = Faint,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(top = 6.dp),
+            )
         }
     }
 }
@@ -280,50 +325,59 @@ private fun Header(statusText: String, state: VpnState, onProfile: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("ETERNAL", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, letterSpacing = 4.2.sp)
+            Text("ETERNAL", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 4.5.sp)
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
+                Box(Modifier.size(5.dp).clip(CircleShape).background(dot))
                 Spacer(Modifier.width(8.dp))
-                Text(statusText, color = label, fontSize = 10.sp, fontFamily = Mono, letterSpacing = 2.sp, maxLines = 1)
+                Text(statusText, color = label, fontSize = 10.sp, letterSpacing = 1.8.sp, maxLines = 1)
             }
         }
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(38.dp)
                 .clip(CircleShape)
                 .glass(CircleShape)
                 .semantics { contentDescription = "Profile" }
                 .clickable(role = Role.Button, onClick = onProfile),
             contentAlignment = Alignment.Center,
         ) {
-            LineIcon(LineIcons.Account, palette.text, 16.dp)
+            LineIcon(LineIcons.Account, palette.text, 17.dp)
         }
     }
 }
 
 @Composable
 private fun SmallLabel(text: String) {
-    Text(text, color = Faint, fontSize = 9.sp, letterSpacing = 1.6.sp, maxLines = 1)
+    Text(text, color = Faint, fontSize = 8.5.sp, letterSpacing = 1.5.sp, maxLines = 1)
 }
 
 @Composable
-private fun QuickButton(label: String, value: String, description: String, modifier: Modifier, onClick: () -> Unit) {
+private fun QuickButton(
+    label: String,
+    value: String,
+    description: String,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    trailing: @Composable () -> Unit,
+) {
     val palette = LocalPalette.current
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = modifier
             .clip(shape)
             .glass(shape)
             .semantics { contentDescription = description }
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(label, color = palette.muted, fontSize = 9.sp, letterSpacing = 1.4.sp, maxLines = 1)
+        Column(Modifier.weight(1f)) {
+            Text(label, color = Faint, fontSize = 8.5.sp, letterSpacing = 1.4.sp, maxLines = 1)
+            Text(value, color = palette.text, fontSize = 10.5.sp, fontFamily = Mono, letterSpacing = 1.1.sp, maxLines = 1)
+        }
         Spacer(Modifier.width(6.dp))
-        Text(value, color = palette.text, fontSize = 9.5.sp, fontFamily = Mono, letterSpacing = 1.2.sp, maxLines = 1)
+        trailing()
     }
 }
 

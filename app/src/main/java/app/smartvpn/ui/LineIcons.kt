@@ -74,6 +74,18 @@ object LineIcons {
     )
 
     val ChevronRight = listOf(IconStroke("M9 18l6-6-6-6"))
+
+    val ChevronDown = listOf(IconStroke("M6 9l6 6 6-6"))
+
+    /** Home tab: two concentric circles. */
+    val Rings = listOf(IconStroke(circle(12f, 12f, 8.5f)), IconStroke(circle(12f, 12f, 2.2f)))
+
+    /** Stats tab: a rising line. */
+    val Trend = listOf(IconStroke("M4 17l4.5-5 4 3 7.5-8"))
+
+    val Refresh = listOf(IconStroke("M21 12a9 9 0 1 1-3-6.7"), IconStroke("M21 4v5h-5"))
+
+    val Plus = listOf(IconStroke("M12 5v14M5 12h14"))
 }
 
 /** Draws [strokes] (24 x 24 units) scaled to [size], in one color. */

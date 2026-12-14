@@ -65,239 +65,232 @@ import app.smartvpn.vpn.VpnStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalUriHandler
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
+    val palette = LocalPalette.current
     val settings by AppSettings.state.collectAsStateWithLifecycle()
-    val profiles by ProfileStore.profiles.collectAsStateWithLifecycle()
     val state by VpnStatus.state.collectAsStateWithLifecycle()
+    val logs by VpnStatus.logs.collectAsStateWithLifecycle()
     val prefs by UserPrefs.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    var sheet by remember { mutableStateOf<String?>(null) }
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+    }
+    val hasMontreal = remember { fontAvailable(context) }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color.Transparent) {
-        Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back") }
-                Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+    fun open(url: String) {
+        try {
+            uriHandler.openUri(url)
+        } catch (e: Exception) {
+            Toast.makeText(context, url, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val header = "ETERNAL log - " +
+            java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date()) + "\n\n"
+        val ok = try {
+            context.contentResolver.openOutputStream(uri)?.use { it.write((header + logs.joinToString("\n")).toByteArray()) }
+            true
+        } catch (e: Exception) {
+            false
+        }
+        Toast.makeText(context, if (ok) "Log saved" else "Could not save the log", Toast.LENGTH_SHORT).show()
+    }
+
+    Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
+        SubpageHeader("SETTINGS", badge = if (version.isNotEmpty()) "V$version" else null)
+        Column(
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            GroupLabel("APPEARANCE")
+            MatteCard {
+                SettingRow(
+                    "Font",
+                    hint = if (!prefs.systemFont && !hasMontreal) "$APP_FONT_NAME files are not installed, so the system font shows" else null,
+                    onClick = { sheet = "font" },
+                ) { ValueText(if (prefs.systemFont) "SYSTEM" else APP_FONT_NAME.uppercase()) }
+                RowDivider()
+                SwitchRow("Reduced entity motion", "Slower, calmer animation that also saves battery", prefs.reducedMotion) { v ->
+                    UserPrefs.edit { it.copy(reducedMotion = v) }
+                }
+                RowDivider()
+                SwitchRow("Haptic feedback", "A short vibration when you tap the entity", prefs.haptics) { v ->
+                    UserPrefs.edit { it.copy(haptics = v) }
+                }
             }
 
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // ---- Appearance
-                item {
-                    val hasMontreal = remember { fontAvailable(context) }
-                    Section("Font", "Choose the typeface used across the app.") {
-                        OptionRow(
-                            selected = !prefs.systemFont,
-                            label = APP_FONT_NAME,
-                            hint = if (hasMontreal) "Default" else "Font files are not installed yet, so the system font is showing",
-                            onClick = { UserPrefs.edit { it.copy(systemFont = false) } },
-                        )
-                        OptionRow(
-                            selected = prefs.systemFont,
-                            label = "System font",
-                            hint = "Your phone's own font",
-                            onClick = { UserPrefs.edit { it.copy(systemFont = true) } },
-                        )
-                    }
+            GroupLabel("CONNECTION")
+            MatteCard {
+                SettingRow("Connection type", hint = "Smart Connect only uses servers of this kind", onClick = { sheet = "transport" }) {
+                    ValueText(settings.transport.label.uppercase())
                 }
+                RowDivider()
+                SettingRow("Connection timeout", hint = "How long the app keeps looking for a working server", onClick = { sheet = "timeout" }) {
+                    ValueText(AppSettings.timeoutChoices.firstOrNull { it.first == settings.timeoutSec }?.second?.uppercase() ?: "")
+                }
+                RowDivider()
+                SwitchRow(
+                    "Use the fastest config if your pick fails",
+                    "The app tells you when it connects to a different config. Your pick is never replaced.",
+                    prefs.fallback,
+                ) { v -> UserPrefs.edit { it.copy(fallback = v) } }
+                RowDivider()
+                SettingRow("IP version", onClick = { sheet = "ip" }) { ValueText(prefs.ipMode.label.uppercase()) }
+            }
 
-                // ---- Connection type
-                item {
-                    Section("Connection type", "Smart Connect only uses servers of this kind.") {
-                        TransportMode.entries.forEach { mode ->
-                            OptionRow(
-                                selected = settings.transport == mode,
-                                label = mode.label,
-                                hint = when (mode) {
-                                    TransportMode.AUTO -> "Use every server (recommended)"
-                                    TransportMode.TCP -> "VLESS, VMess, Trojan, Shadowsocks, OpenVPN-TCP. Slower, but passes strict networks."
-                                    TransportMode.UDP -> "Hysteria2, WireGuard, Shadowsocks, OpenVPN-UDP. Faster, but some networks block it."
-                                },
-                                onClick = { AppSettings.setTransport(mode) },
-                            )
+            GroupLabel("SECURITY")
+            MatteCard {
+                SwitchRow(
+                    "Kill switch",
+                    "If the VPN fails, block the internet until you reconnect or disconnect",
+                    prefs.killSwitch,
+                ) { v -> UserPrefs.edit { it.copy(killSwitch = v) } }
+                RowDivider()
+                SettingRow(
+                    "Android VPN settings",
+                    hint = "For the strongest protection, also turn on Always-on VPN and Block connections without VPN for ETERNAL",
+                    onClick = {
+                        try {
+                            context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Open Android Settings > Network > VPN", Toast.LENGTH_LONG).show()
                         }
-                    }
+                    },
+                ) { LineIcon(LineIcons.ChevronRight, palette.muted, 16.dp) }
+            }
+
+            GroupLabel("DNS AND BLOCKING")
+            MatteCard {
+                var dns by remember { mutableStateOf(prefs.customDns) }
+                val valid = looksLikeDns(dns)
+                Text("Custom DNS", color = palette.text, fontSize = 13.sp)
+                Text("Leave empty for automatic DNS. Applies the next time you connect.", color = palette.muted, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = dns,
+                    onValueChange = {
+                        dns = it
+                        if (looksLikeDns(it)) UserPrefs.edit { p -> p.copy(customDns = it.trim()) }
+                    },
+                    singleLine = true,
+                    isError = !valid,
+                    label = { Text("8.8.8.8 or https://dns.google/dns-query") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (!valid) {
+                    Text("That is not an IP address or a DNS link", color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+                } else if (dns.isNotBlank()) {
+                    Text("Custom DNS is on, so the blocking options below are not used.", color = palette.muted, fontSize = 11.sp)
                 }
+                Spacer(Modifier.height(4.dp))
+                RowDivider()
+                SwitchRow("Ad blocker", "Hides most ads in apps and websites", prefs.blockAds) { v -> UserPrefs.edit { it.copy(blockAds = v) } }
+                RowDivider()
+                SwitchRow("Block trackers", "Stops known tracking and analytics domains", prefs.blockTrackers) { v -> UserPrefs.edit { it.copy(blockTrackers = v) } }
+                RowDivider()
+                SwitchRow("Block adult sites", "Uses a family-safe DNS (also blocks ads and malware)", prefs.blockAdult) { v -> UserPrefs.edit { it.copy(blockAdult = v) } }
+                RowDivider()
+                SwitchRow("Block malicious sites", "Blocks known malware and phishing domains", prefs.blockMalicious) { v -> UserPrefs.edit { it.copy(blockMalicious = v) } }
+                Text(
+                    "Blocking works through a filtering DNS server. Apps that bring their own private DNS can get around it.",
+                    color = Disabled, fontSize = 10.5.sp, modifier = Modifier.padding(top = 6.dp),
+                )
+            }
 
-                // ---- Timeout
-                item {
-                    Section("Connection time limit", "How long the app keeps looking for a working server.") {
-                        AppSettings.timeoutChoices.forEach { (seconds, label) ->
-                            OptionRow(
-                                selected = settings.timeoutSec == seconds,
-                                label = label,
-                                hint = if (seconds == 0) "Never gives up until you press disconnect" else null,
-                                onClick = { AppSettings.setTimeout(seconds) },
-                            )
-                        }
-                    }
+            GroupLabel("SHARING")
+            ShareCard(connected = state is VpnState.Connected)
+
+            GroupLabel("QUICK ACCESS")
+            MatteCard {
+                SettingRow(
+                    "Quick settings tile",
+                    hint = if (onAddTile != null) "Connect from the swipe-down panel with one tap" else "Swipe down twice, tap the pencil and drag the ETERNAL tile into the panel",
+                    onClick = onAddTile,
+                ) { if (onAddTile != null) LineIcon(LineIcons.ChevronRight, palette.muted, 16.dp) }
+            }
+
+            GroupLabel("SUPPORT")
+            MatteCard {
+                SettingRow("Report a problem", hint = "Opens the project page on GitHub", onClick = { open("$GITHUB_URL/issues") }) {
+                    LineIcon(LineIcons.ChevronRight, palette.muted, 16.dp)
                 }
-
-                // ---- Custom DNS
-                item {
-                    var dns by remember { mutableStateOf(prefs.customDns) }
-                    val valid = looksLikeDns(dns)
-                    Section("Custom DNS", "Leave empty for automatic DNS. Applies the next time you connect.") {
-                        OutlinedTextField(
-                            value = dns,
-                            onValueChange = {
-                                dns = it
-                                if (looksLikeDns(it)) UserPrefs.edit { p -> p.copy(customDns = it.trim()) }
-                            },
-                            singleLine = true,
-                            isError = !valid,
-                            label = { Text("For example 8.8.8.8 or https://dns.google/dns-query") },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        if (!valid) {
-                            Text("That is not an IP address or a DNS link", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                        } else if (dns.isNotBlank()) {
-                            Text(
-                                "Custom DNS is on, so the blocking options below are not used.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-
-                // ---- Blocking
-                item {
-                    Section("Protection", "Blocks by using a filtering DNS server. Apps that bring their own private DNS can get around it.") {
-                        SwitchRow("Ad blocker", "Hides most ads in apps and websites", prefs.blockAds) { v -> UserPrefs.edit { it.copy(blockAds = v) } }
-                        SwitchRow("Block trackers", "Stops known tracking and analytics domains", prefs.blockTrackers) { v -> UserPrefs.edit { it.copy(blockTrackers = v) } }
-                        SwitchRow("Block adult sites", "Uses a family-safe DNS (also blocks ads and malware)", prefs.blockAdult) { v -> UserPrefs.edit { it.copy(blockAdult = v) } }
-                        SwitchRow("Block malicious sites", "Blocks known malware and phishing domains", prefs.blockMalicious) { v -> UserPrefs.edit { it.copy(blockMalicious = v) } }
-                        Text(
-                            "Applies the next time you connect.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                // ---- Kill switch
-                item {
-                    Section("Kill switch", "If the VPN drops, block the internet instead of letting data leave unprotected.") {
-                        SwitchRow("Block traffic when the VPN fails", "Internet stays blocked until you reconnect or disconnect", prefs.killSwitch) { v ->
-                            UserPrefs.edit { it.copy(killSwitch = v) }
-                        }
-                        Text(
-                            "For the strongest protection (also between automatic retries and after a reboot) turn on Android's own " +
-                                "\"Always-on VPN\" and \"Block connections without VPN\" for ETERNAL.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        TextButton(onClick = {
-                            try {
-                                context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            } catch (e: Exception) {
-                                Toast.makeText(context, "Open Android Settings > Network > VPN", Toast.LENGTH_LONG).show()
-                            }
-                        }) { Text("Open Android VPN settings") }
-                    }
-                }
-
-                // ---- IP version
-                item {
-                    Section("IP version", "Which kind of internet address websites are reached with.") {
-                        IpMode.entries.forEach { mode ->
-                            OptionRow(
-                                selected = prefs.ipMode == mode,
-                                label = mode.label,
-                                hint = mode.hint,
-                                onClick = { UserPrefs.edit { it.copy(ipMode = mode) } },
-                            )
-                        }
-                    }
-                }
-
-                // ---- Fallback
-                item {
-                    Section("If your pick fails", "The config you select is never replaced.") {
-                        SwitchRow(
-                            "Use the fastest config instead",
-                            "The app tells you when it connects to a different config",
-                            prefs.fallback,
-                        ) { v -> UserPrefs.edit { it.copy(fallback = v) } }
-                    }
-                }
-
-                // ---- Hotspot
-                item { ShareCard(connected = state is VpnState.Connected) }
-
-                // ---- Quick tile
-                item {
-                    Section("Quick button", "Connect from the swipe-down panel with one tap.") {
-                        if (onAddTile != null) {
-                            TextButton(onClick = onAddTile) { Text("Add ETERNAL to quick settings") }
+                RowDivider()
+                SettingRow(
+                    "Export engine logs",
+                    hint = if (logs.isEmpty()) "The log is empty" else "${logs.size} lines, saved as a text file. They can contain server names, so check before sharing.",
+                    onClick = {
+                        if (logs.isEmpty()) {
+                            Toast.makeText(context, "The log is empty", Toast.LENGTH_SHORT).show()
                         } else {
-                            Text(
-                                "Swipe down twice, tap the pencil, and drag the ETERNAL tile into the panel.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            exportLauncher.launch("eternal-log.txt")
                         }
-                    }
-                }
-                // ---- About
-                item {
-                    val version = remember {
-                        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
-                    }
-                    Section("About ETERNAL", "Version $version. Logs can be exported from the profile page.") { }
-                }
+                    },
+                ) { LineIcon(LineIcons.ChevronRight, palette.muted, 16.dp) }
+            }
 
-                item { Spacer(Modifier.height(24.dp)) }
+            GroupLabel("ABOUT")
+            MatteCard {
+                SettingRow("App version") { ValueText(version) }
+                RowDivider()
+                SettingRow("Source code", hint = "ETERNAL on GitHub", onClick = { open(GITHUB_URL) }) {
+                    LineIcon(LineIcons.ChevronRight, palette.muted, 16.dp)
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    when (sheet) {
+        "font" -> ChoiceSheet("FONT", onDismiss = { sheet = null }) {
+            ChoiceRow(APP_FONT_NAME, if (hasMontreal) "Default" else "Font files are not installed yet", !prefs.systemFont) {
+                UserPrefs.edit { it.copy(systemFont = false) }
+                sheet = null
+            }
+            ChoiceRow("System font", "Your phone's own font", prefs.systemFont) {
+                UserPrefs.edit { it.copy(systemFont = true) }
+                sheet = null
             }
         }
-    }
-}
-
-@Composable
-private fun Section(title: String, subtitle: String, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        modifier = Modifier.fillMaxWidth().animateContentSize().clip(shape).glass(shape).padding(14.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(6.dp))
-        content()
-    }
-}
-
-@Composable
-private fun SwitchRow(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title)
-            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        "transport" -> ChoiceSheet("CONNECTION TYPE", onDismiss = { sheet = null }) {
+            TransportMode.entries.forEach { mode ->
+                ChoiceRow(
+                    mode.label,
+                    when (mode) {
+                        TransportMode.AUTO -> "Use every server (recommended)"
+                        TransportMode.TCP -> "VLESS, VMess, Trojan, Shadowsocks, OpenVPN-TCP. Slower, but passes strict networks."
+                        TransportMode.UDP -> "Hysteria2, WireGuard, Shadowsocks, OpenVPN-UDP. Faster, but some networks block it."
+                    },
+                    settings.transport == mode,
+                ) {
+                    AppSettings.setTransport(mode)
+                    sheet = null
+                }
+            }
         }
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
-}
-
-@Composable
-private fun OptionRow(selected: Boolean, label: String, hint: String?, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = onClick)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(label)
-            if (hint != null) {
-                Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        "timeout" -> ChoiceSheet("CONNECTION TIMEOUT", onDismiss = { sheet = null }) {
+            AppSettings.timeoutChoices.forEach { (seconds, label) ->
+                ChoiceRow(label, if (seconds == 0) "Never gives up until you press disconnect" else null, settings.timeoutSec == seconds) {
+                    AppSettings.setTimeout(seconds)
+                    sheet = null
+                }
+            }
+        }
+        "ip" -> ChoiceSheet("IP VERSION", onDismiss = { sheet = null }) {
+            IpMode.entries.forEach { mode ->
+                ChoiceRow(mode.label, mode.hint, prefs.ipMode == mode) {
+                    UserPrefs.edit { it.copy(ipMode = mode) }
+                    sheet = null
+                }
             }
         }
     }

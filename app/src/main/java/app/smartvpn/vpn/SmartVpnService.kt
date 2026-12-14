@@ -145,6 +145,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
         ShareSettings.init(this)
         AppSettings.init(this)
         UserPrefs.init(this)
+        app.smartvpn.data.SessionHistory.start(this)
         createChannel()
     }
 

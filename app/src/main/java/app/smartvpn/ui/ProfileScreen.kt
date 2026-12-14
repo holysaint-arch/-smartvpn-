@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.smartvpn.data.UserPrefs
 import app.smartvpn.vpn.VpnStatus
@@ -77,18 +78,22 @@ fun ProfileScreen(onBack: () -> Unit) {
     }
 
     Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back") }
-            Text("Profile", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        }
+        SubpageHeader("PROFILE", badge = "NO PLAN", onBack = onBack)
 
         Column(
-            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            MatteCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("ETERNAL PRO", color = LocalPalette.current.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
+                    Tag("COMING SOON")
+                }
+                Text(
+                    "Paid plans are not available yet, so nothing can be bought in this app.",
+                    color = LocalPalette.current.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp),
+                )
+            }
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

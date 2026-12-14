@@ -36,8 +36,8 @@ fun EternalTabBar(selected: String, onSelect: (String) -> Unit) {
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TabItem("HOME", LineIcons.Home, selected == "home") { onSelect("home") }
-            TabItem("STATS", LineIcons.Bars, selected == "stats") { onSelect("stats") }
+            TabItem("HOME", LineIcons.Rings, selected == "home") { onSelect("home") }
+            TabItem("STATS", LineIcons.Trend, selected == "stats") { onSelect("stats") }
             TabItem("SETTINGS", LineIcons.Gear, selected == "settings") { onSelect("settings") }
         }
     }
@@ -55,6 +55,6 @@ private fun RowScope.TabItem(label: String, icon: List<IconStroke>, isSelected: 
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         LineIcon(icon, tint = tint, size = 18.dp, strokeWidth = 1.4f)
-        Text(label, color = tint, fontSize = 9.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.8.sp, maxLines = 1)
+        Text(label, color = tint, fontSize = 9.5.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.5.sp, maxLines = 1)
     }
 }

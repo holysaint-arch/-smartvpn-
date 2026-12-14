@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
         ShareSettings.init(this)
         AppSettings.init(this)
         UserPrefs.init(this)
+        app.smartvpn.data.SessionHistory.start(this)
 
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

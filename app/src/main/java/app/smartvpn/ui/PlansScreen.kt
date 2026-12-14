@@ -80,6 +80,7 @@ fun PlansScreen(
     onConnect: (profileId: String?) -> Unit,
     onTest: (Set<String>?) -> Unit,
     onFastest: () -> Unit,
+    embedded: Boolean = false,
 ) {
     val profiles by ProfileStore.profiles.collectAsStateWithLifecycle()
     val state by VpnStatus.state.collectAsStateWithLifecycle()
@@ -131,7 +132,8 @@ fun PlansScreen(
     }
     val hiddenCount = profiles.size - visible.size
 
-    Column(modifier = Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(modifier = Modifier.fillMaxSize().then(if (embedded) Modifier else Modifier.systemBarsPadding()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        if (!embedded) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = LocalPalette.current.text) }
             Text(
@@ -143,6 +145,14 @@ fun PlansScreen(
             TextButton(onClick = { showLogs = !showLogs }) { Text(if (showLogs) "Hide log" else "Log") }
         }
 
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { showLogs = !showLogs }) { Text(if (showLogs) "Hide log" else "Log") }
+            }
+        }
+
+        if (!embedded) {
         // ---- Where the servers come from
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             SourceCard("Pro plan", "Coming soon", false, false, Modifier.weight(1f))
@@ -155,6 +165,7 @@ fun PlansScreen(
                 modifier = Modifier.weight(1f),
                 onClick = { UserPrefs.edit { it.copy(source = "personal") } },
             )
+        }
         }
         Spacer(Modifier.height(12.dp))
 

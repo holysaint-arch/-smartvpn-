@@ -37,6 +37,10 @@ data class Prefs(
     val selectedId: String = "",
     /** When the picked config fails, connect to the fastest working one (the pick is never overwritten). */
     val fallback: Boolean = true,
+    /** Calms the home animation (slower, smaller movement). */
+    val reducedMotion: Boolean = false,
+    /** A short vibration when the main control is tapped. */
+    val haptics: Boolean = true,
 ) {
     /** The DNS server the VPN uses. Filtering comes from DNS servers that refuse bad domains. */
     fun dnsAddress(): String {
@@ -82,6 +86,8 @@ object UserPrefs {
             systemFont = p.getBoolean("sysfont", false),
             selectedId = p.getString("selected", "") ?: "",
             fallback = p.getBoolean("fallback", true),
+            reducedMotion = p.getBoolean("reduced", false),
+            haptics = p.getBoolean("haptics", true),
         )
     }
 
@@ -103,6 +109,8 @@ object UserPrefs {
             .putBoolean("sysfont", v.systemFont)
             .putString("selected", v.selectedId)
             .putBoolean("fallback", v.fallback)
+            .putBoolean("reduced", v.reducedMotion)
+            .putBoolean("haptics", v.haptics)
             .apply()
     }
 
