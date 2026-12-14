@@ -169,7 +169,9 @@ fun LivingEntity(
         var last = withFrameNanos { it }
         while (true) {
             val active = latest != EntityKind.OFF
-            delay(if (reduced) (if (active) 45L else 80L) else (if (active) 30L else 50L))
+            // Once the square has formed and is only breathing, a calmer rate looks the same and costs less.
+            val settled = latest == EntityKind.CONNECTED && motion.morph >= 1f
+            delay(if (reduced) (if (active) 45L else 80L) else if (settled) 45L else if (active) 30L else 50L)
             val now = withFrameNanos { it }
             val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.1f)
             last = now
@@ -292,6 +294,30 @@ internal fun smoothstep(e0: Float, e1: Float, x: Float): Float {
 
 private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
+// The rounded-square outline is the same shape every frame except for a small wave. Its unit points and the
+// wave's fixed parts are worked out once here, so drawing a frame needs no power or extra sin/cos per point.
+private const val SQ_STEPS = 128
+private val TH = FloatArray(SQ_STEPS + 1) { it.toFloat() / SQ_STEPS * 2f * PI.toFloat() }
+private val UX = FloatArray(SQ_STEPS + 1) {
+    val c = cos(TH[it]); val s = sin(TH[it])
+    c / (abs(c).pow(SQ_POWER) + abs(s).pow(SQ_POWER)).pow(1f / SQ_POWER)
+}
+private val UY = FloatArray(SQ_STEPS + 1) {
+    val c = cos(TH[it]); val s = sin(TH[it])
+    s / (abs(c).pow(SQ_POWER) + abs(s).pow(SQ_POWER)).pow(1f / SQ_POWER)
+}
+private val S3 = FloatArray(SQ_STEPS + 1) { sin(TH[it] * 3f) }
+private val C3 = FloatArray(SQ_STEPS + 1) { cos(TH[it] * 3f) }
+private val S5 = FloatArray(SQ_STEPS + 1) { sin(TH[it] * 5f) }
+private val C5 = FloatArray(SQ_STEPS + 1) { cos(TH[it] * 5f) }
+
+/** The time-dependent factors of the wave, set once per frame: cos/sin of 1.1t and of 0.8t. */
+private val WF = FloatArray(4)
+
+/** Same wave as before: sin(3a + 1.1t) * amp + cos(5a - 0.8t) * amp * 0.55, using the tables. */
+private fun waveAt(i: Int, amp: Float): Float =
+    (S3[i] * WF[0] + C3[i] * WF[1]) * amp + (C5[i] * WF[2] + S5[i] * WF[3]) * amp * 0.55f
+
 private fun squirclePoint(theta: Float, radius: Float, time: Float, amp: Float, out: FloatArray) {
     val c = cos(theta)
     val s = sin(theta)
@@ -328,13 +354,13 @@ private fun Path.quad(x0: Float, y0: Float, cx: Float, cy: Float, x1: Float, y1:
     )
 }
 
-private fun buildSquircle(p: Path, offset: Float, time: Float, amp: Float, out: FloatArray) {
+private fun buildSquircle(p: Path, offset: Float, amp: Float) {
     p.reset()
-    val steps = 128
-    for (i in 0..steps) {
-        val theta = (i.toFloat() / steps) * 2f * PI.toFloat()
-        squirclePoint(theta, SQ_RADIUS + offset, time, amp, out)
-        if (i == 0) p.moveTo(out[0], out[1]) else p.lineTo(out[0], out[1])
+    for (i in 0..SQ_STEPS) {
+        val r = SQ_RADIUS + offset + waveAt(i, amp)
+        val x = UX[i] * r
+        val y = UY[i] * r
+        if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
     }
     p.close()
 }
@@ -353,6 +379,10 @@ private fun DrawScope.drawEntity(mo: EntityMotion, ms: Float, path: Path, clip: 
     val eyeVis = 1f - smoothstep(0.28f, 0.92f, m)
     val sqVis = smoothstep(0.22f, 0.95f, m)
     val edgeWave = (1.15f + jitter * 4.5f) * ms
+    WF[0] = cos(time * 1.1f)
+    WF[1] = sin(time * 1.1f)
+    WF[2] = cos(time * 0.8f)
+    WF[3] = sin(time * 0.8f)
 
     withTransform({
         translate(size.width / 2f + (floatX + shakeX) * d, size.height / 2f + (floatY + shakeY) * d)
@@ -387,17 +417,16 @@ private fun DrawScope.drawEntity(mo: EntityMotion, ms: Float, path: Path, clip: 
                 val cr = cos(phaseRot)
                 val sr = sin(phaseRot)
                 path.reset()
-                val steps = 110
-                for (s in 0..steps) {
-                    val theta = (s.toFloat() / steps) * 2f * PI.toFloat()
+                for (s in 0..SQ_STEPS) {
+                    val theta = TH[s]
                     val wave = sin(theta * 2f + time * 0.9f + idx) * 4.5f * ms
                     val ox0 = cos(theta) * (layer.rx + wave)
                     val oy0 = sin(theta) * (layer.ry + wave * 0.5f)
                     val ox = ox0 * cr - oy0 * sr
                     val oy = ox0 * sr + oy0 * cr
-                    squirclePoint(theta, SQ_RADIUS - idx * 1.2f, time, edgeWave, out)
-                    val x = lerp(ox, out[0], morphFactor) * (1f + jitter * 0.25f)
-                    val y = lerp(oy, out[1], morphFactor) * (1f + jitter * 0.25f)
+                    val qr = SQ_RADIUS - idx * 1.2f + waveAt(s, edgeWave)
+                    val x = lerp(ox, UX[s] * qr, morphFactor) * (1f + jitter * 0.25f)
+                    val y = lerp(oy, UY[s] * qr, morphFactor) * (1f + jitter * 0.25f)
                     if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 }
                 path.close()
@@ -452,7 +481,7 @@ private fun DrawScope.drawEntity(mo: EntityMotion, ms: Float, path: Path, clip: 
 
         // C. The rounded square.
         if (sqVis > 0.01f) {
-            buildSquircle(path, -1.5f, time, edgeWave, out)
+            buildSquircle(path, -1.5f, edgeWave)
             drawPath(
                 path,
                 brush = Brush.radialGradient(
@@ -465,7 +494,7 @@ private fun DrawScope.drawEntity(mo: EntityMotion, ms: Float, path: Path, clip: 
 
             if (mo.starVisibility > 0.004f) {
                 val envelope = mo.starVisibility * (1f - jitter * 0.85f)
-                buildSquircle(clip, -3f, time, edgeWave, out)
+                buildSquircle(clip, -3f, edgeWave)
                 clipPath(clip) {
                     for (st in STARS) {
                         val sx = st.baseX + sin(time * st.driftSpeedX * ms + st.phase) * st.driftRx
@@ -480,7 +509,7 @@ private fun DrawScope.drawEntity(mo: EntityMotion, ms: Float, path: Path, clip: 
             }
 
             val borderAlpha = sqVis * (1f - jitter * 0.55f)
-            buildSquircle(path, 0f, time, edgeWave, out)
+            buildSquircle(path, 0f, edgeWave)
             // Compose has no shadow blur for strokes, so the glow is two soft wide strokes under the crisp line.
             drawPath(path, white(0.10f * borderAlpha), style = Stroke(16f), blendMode = BlendMode.Plus)
             drawPath(path, white(0.18f * borderAlpha), style = Stroke(7f), blendMode = BlendMode.Plus)

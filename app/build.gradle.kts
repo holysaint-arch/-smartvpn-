@@ -17,8 +17,8 @@ android {
         applicationId = "app.smartvpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 14
-        versionName = "0.14.0"
+        versionCode = 16
+        versionName = "0.16.0"
 
         // The sing-box library is built for these two CPU types only.
         // arm64-v8a covers virtually every phone made since ~2017.
@@ -38,6 +38,12 @@ android {
     }
 
     buildTypes {
+        // The APK that GitHub builds is the "debug" one, so it must not be debuggable: a debuggable app runs
+        // noticeably slower and heavier. It keeps the same signing key, so it still installs over older builds.
+        debug {
+            isDebuggable = false
+            isMinifyEnabled = false
+        }
         release {
             isMinifyEnabled = false
         }
