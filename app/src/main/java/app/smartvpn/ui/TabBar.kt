@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -26,8 +27,12 @@ import androidx.compose.ui.unit.sp
 /** The bottom bar: exactly three tabs, Home, Stats and Settings. The selected one is white, the others dim grey. */
 @Composable
 fun EternalTabBar(selected: String, onSelect: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Color.Black)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+    Column(
+        Modifier.fillMaxWidth().background(
+            Brush.verticalGradient(listOf(Color(0xC7101010), Color(0xF0040404))),
+        ),
+    ) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.14f)))
         Row(
             modifier = Modifier
                 .navigationBarsPadding()

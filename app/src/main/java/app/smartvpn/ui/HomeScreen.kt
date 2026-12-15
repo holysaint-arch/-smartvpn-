@@ -60,8 +60,8 @@ private val Mono = FontFamily.Monospace
 private val Faint = Color(0xFF666666)
 
 /**
- * The home page: a title bar, the living entity (the one big tap target), and three quiet rows underneath.
- * The entity reflects the real tunnel; it never shows "connected" before the tunnel is up.
+ * The home page: a title bar, the morphing ring (the one big tap target), and three quiet rows underneath.
+ * The ring reflects the real tunnel; it never shows "connected" before the tunnel is up.
  */
 @Composable
 fun HomeScreen(
@@ -89,7 +89,7 @@ fun HomeScreen(
     val inUse: Profile? = connectedState?.let { st -> profiles.firstOrNull { it.id == st.profileId } } ?: picked
     val serverName = connectedState?.profileName ?: picked?.name ?: "Smart Connect"
 
-    // Without servers the entity opens Locations instead of failing to connect.
+    // Without servers the ring opens Locations instead of failing to connect.
     val primaryAction = if (!hasServers && !active) onPickServer else onToggle
     val tap = {
         if (prefs.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -109,22 +109,35 @@ fun HomeScreen(
         VpnState.Paused -> "PAUSED"
         VpnState.Disconnected -> "DISCONNECTED"
     }
+    val since by VpnStatus.connectedSince.collectAsStateWithLifecycle()
+    // The small line inside the ring. While connected the ring shows the live session time itself.
+    val ringSub = when (val st = state) {
+        is VpnState.Connecting -> (picked?.let { if (it.isCisco) "CISCO" else it.protocol.uppercase() } ?: "SMART CONNECT")
+        is VpnState.Failed -> "TUNNEL NOT ESTABLISHED"
+        VpnState.Paused -> "ON HOLD"
+        is VpnState.Connected -> "00:00:00"
+        VpnState.Disconnected -> "STANDBY"
+    }
     val whisper = when (val st = state) {
-        is VpnState.Connected -> "TOUCH ENTITY TO DISCONNECT"
+        is VpnState.Connected -> "TOUCH RING TO DISCONNECT"
         is VpnState.Connecting -> "ESTABLISHING TUNNEL"
         is VpnState.Failed -> st.message.uppercase()
-        VpnState.Paused -> "TOUCH ENTITY TO RESUME"
-        VpnState.Disconnected -> if (hasServers) "TOUCH ENTITY TO ESTABLISH TUNNEL" else "ADD A SERVER TO BEGIN"
+        VpnState.Paused -> "TOUCH RING TO RESUME"
+        VpnState.Disconnected -> if (hasServers) "TOUCH RING TO ESTABLISH TUNNEL" else "ADD A SERVER TO BEGIN"
     }
 
     Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
         Header(statusText = statusText, state = state, onProfile = onProfile)
         Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
 
-        LivingEntity(
+        MorphingRing(
             kind = kind,
+            primary = statusText,
+            sub = ringSub,
+            sinceMs = if (connected) since else 0L,
             description = "$statusText. $whisper",
             onClick = tap,
+            onTryAgain = tap,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             reducedMotion = prefs.reducedMotion,
         )

@@ -26,6 +26,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -97,19 +100,31 @@ fun SubpageHeader(
 /** Two to four tabs inside a page. The selected one is raised with a border. */
 @Composable
 fun SegmentedBar(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(12.dp)
+    // A smoked-glass pill track; the selected tab is a brighter pill with a border.
+    val track = RoundedCornerShape(999.dp)
     Row(
-        modifier = modifier.fillMaxWidth().clip(shape).background(Color(0xFF090909), shape).border(1.dp, Hairline, shape).padding(3.dp),
+        modifier = modifier.fillMaxWidth().clip(track).glass(track).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         options.forEachIndexed { i, label ->
             val on = i == selected
-            val inner = RoundedCornerShape(9.dp)
+            val inner = RoundedCornerShape(999.dp)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .clip(inner)
-                    .then(if (on) Modifier.background(Color(0xFF111111), inner).border(1.dp, Hairline, inner) else Modifier)
+                    .then(
+                        if (on) Modifier
+                            .background(
+                                Brush.linearGradient(
+                                    0f to Color.White.copy(alpha = 0.14f),
+                                    1f to Color.White.copy(alpha = 0.04f),
+                                ),
+                                inner,
+                            )
+                            .border(1.dp, Color.White.copy(alpha = 0.26f), inner)
+                        else Modifier,
+                    )
                     .semantics { contentDescription = label }
                     .clickable(role = Role.Tab, onClick = { onSelect(i) })
                     .padding(vertical = 9.dp),
@@ -117,7 +132,7 @@ fun SegmentedBar(options: List<String>, selected: Int, onSelect: (Int) -> Unit, 
             ) {
                 Text(
                     label,
-                    color = if (on) Color.White else Disabled,
+                    color = if (on) Color.White else Color(0xFFA0A0A0),
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Medium,
                     letterSpacing = 1.3.sp,
@@ -260,17 +275,37 @@ fun ChoiceRow(label: String, hint: String?, selected: Boolean, onClick: () -> Un
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChoiceSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val top = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF0A0A0A),
+        containerColor = Color.Transparent,
         contentColor = Color.White,
-        dragHandle = {
-            Box(Modifier.padding(top = 10.dp, bottom = 4.dp).size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(Hairline2))
-        },
+        shape = top,
+        dragHandle = null,
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).navigationBarsPadding().padding(bottom = 16.dp)) {
-            Text(title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 2.sp, modifier = Modifier.padding(vertical = 10.dp))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(top)
+                .background(
+                    Brush.linearGradient(
+                        0f to Color(0xE0181818),
+                        0.55f to Color(0xF0080808),
+                        1f to Color(0xFA020202),
+                        start = Offset.Zero,
+                        end = Offset.Infinite,
+                    ),
+                )
+                .drawBehind {
+                    drawLine(Color.White.copy(alpha = 0.24f), Offset(0f, 0.5f), Offset(size.width, 0.5f), strokeWidth = 1.dp.toPx())
+                }
+                .padding(horizontal = 20.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp),
+        ) {
+            Box(Modifier.padding(top = 12.dp, bottom = 10.dp).align(Alignment.CenterHorizontally).size(width = 36.dp, height = 3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.28f)))
+            Text(title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 2.sp, modifier = Modifier.padding(vertical = 10.dp, horizontal = 2.dp))
             content()
         }
     }

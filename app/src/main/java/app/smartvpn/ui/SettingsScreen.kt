@@ -120,11 +120,11 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
                     onClick = { sheet = "font" },
                 ) { ValueText(if (prefs.systemFont) "SYSTEM" else APP_FONT_NAME.uppercase()) }
                 RowDivider()
-                SwitchRow("Reduced entity motion", "Slower, calmer animation that also saves battery", prefs.reducedMotion) { v ->
+                SwitchRow("Reduced ring motion", "Slower, calmer animation that also saves battery", prefs.reducedMotion) { v ->
                     UserPrefs.edit { it.copy(reducedMotion = v) }
                 }
                 RowDivider()
-                SwitchRow("Haptic feedback", "A short vibration when you tap the entity", prefs.haptics) { v ->
+                SwitchRow("Haptic feedback", "A short vibration when you tap the ring", prefs.haptics) { v ->
                     UserPrefs.edit { it.copy(haptics = v) }
                 }
             }
