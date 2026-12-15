@@ -4,6 +4,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -148,7 +152,7 @@ fun PlansScreen(
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { showLogs = !showLogs }) { Text(if (showLogs) "Hide log" else "Log") }
+                PillText(if (showLogs) "HIDE LOG" else "LOG", onClick = { showLogs = !showLogs })
             }
         }
 
@@ -171,9 +175,16 @@ fun PlansScreen(
 
         // ---- Personal configs header
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Personal configs", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(
+                "PERSONAL CONFIGS",
+                color = LocalPalette.current.muted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 1.8.sp,
+                modifier = Modifier.weight(1f),
+            )
             Box {
-                TextButton(onClick = { sortMenu = true }) { Text("Sort: ${prefs.sort.label}") }
+                PillText("SORT: ${prefs.sort.label.uppercase()}", onClick = { sortMenu = true })
                 DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                     SortMode.entries.forEach { mode ->
                         DropdownMenuItem(
@@ -186,37 +197,39 @@ fun PlansScreen(
                     }
                 }
             }
-            FilledTonalButton(onClick = { showAdd = true }) {
-                Icon(Icons.Filled.Add, contentDescription = "Add config", modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).glass(CircleShape).clickable { showAdd = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = "Add config", tint = Color.White, modifier = Modifier.size(20.dp))
             }
         }
+        Spacer(Modifier.height(10.dp))
 
         // ---- Actions
         if (selecting) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { selected = profiles.map { it.id }.toSet() }) { Text("All") }
-                TextButton(onClick = { selected = emptySet() }) { Text("None") }
-                Text("${selected.size} selected", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                TextButton(enabled = selected.isNotEmpty() && !pings.testing, onClick = { onTest(selected) }) { Text("Ping") }
-                TextButton(
-                    enabled = selected.isNotEmpty(),
-                    onClick = { confirmDelete = selected },
-                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PillText("ALL", onClick = { selected = profiles.map { it.id }.toSet() })
+                PillText("NONE", onClick = { selected = emptySet() })
+                Text("${selected.size} selected", color = LocalPalette.current.muted, fontSize = 10.5.sp, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                PillText("PING", enabled = selected.isNotEmpty() && !pings.testing, onClick = { onTest(selected) })
+                PillText("DELETE", enabled = selected.isNotEmpty(), tint = Color(0xFFFF8A80), onClick = { confirmDelete = selected })
+                PillText("DONE", strong = true, onClick = {
                     selecting = false
                     selected = emptySet()
-                }) { Text("Done") }
+                })
             }
         } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { onTest(null) }, enabled = profiles.isNotEmpty() && !pings.testing) {
-                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (pings.testing) "Testing..." else "Ping all")
-                }
-                if (connected) TextButton(onClick = onFastest) { Text("Switch to fastest") }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PillText(
+                    if (pings.testing) "TESTING..." else "PING ALL",
+                    enabled = profiles.isNotEmpty() && !pings.testing,
+                    onClick = { onTest(null) },
+                )
+                if (connected) PillText("SWITCH TO FASTEST", onClick = onFastest)
                 Spacer(Modifier.weight(1f))
-                TextButton(enabled = profiles.isNotEmpty(), onClick = { selecting = true }) { Text("Select") }
+                PillText("SELECT", enabled = profiles.isNotEmpty(), onClick = { selecting = true })
             }
         }
         AnimatedVisibility(visible = pings.testing) {
@@ -226,34 +239,52 @@ fun PlansScreen(
 
         when {
             showLogs -> LogPanel(logs, Modifier.weight(1f))
-            profiles.isEmpty() -> Text(
-                "No configs yet. Tap + to add: paste links, import from the clipboard, scan a QR code, or pick files " +
-                    "(vless, vmess, trojan, ss, hysteria2, WireGuard .conf, OpenVPN .ovpn, or a subscription URL).",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp),
-            )
+            profiles.isEmpty() -> {
+                val shape = RoundedCornerShape(18.dp)
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape).glass(shape).padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("No servers yet", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Paste links, import from the clipboard, scan a QR code or pick files. Supported: VLESS, VMess, Trojan, " +
+                            "Shadowsocks, Hysteria2, WireGuard .conf, OpenVPN .ovpn, AnyConnect links and subscription URLs.",
+                        color = LocalPalette.current.muted,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 17.sp,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    MonoButton("ADD A SERVER", onClick = { showAdd = true }, primary = true)
+                }
+            }
             else -> LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item(key = "smart") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            UserPrefs.select("")
-                            if (state !is VpnState.Connecting && state !is VpnState.Connected) {
-                                Toast.makeText(context, "Smart Connect selected. Tap Connect on the home screen.", Toast.LENGTH_SHORT).show()
+                    val shape = RoundedCornerShape(16.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .glass(shape, selected = prefs.selectedId.isEmpty())
+                            .clickable {
+                                UserPrefs.select("")
+                                if (state !is VpnState.Connecting && state !is VpnState.Connected) {
+                                    Toast.makeText(context, "Smart Connect selected. Tap the ring on the home screen.", Toast.LENGTH_SHORT).show()
+                                }
                             }
-                        },
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                            Text("Smart Connect", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                if (prefs.selectedId.isEmpty()) "Selected  -  picks the fastest working config" else "Picks the fastest working config",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (prefs.selectedId.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text("Smart Connect", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            if (prefs.selectedId.isEmpty()) "Selected  -  picks the fastest working config" else "Picks the fastest working config",
+                            color = if (prefs.selectedId.isEmpty()) Color.White else LocalPalette.current.muted,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
                     }
                 }
                 items(visible, key = { it.id }) { profile ->
@@ -290,8 +321,27 @@ fun PlansScreen(
                 }
                 if (connected && (hiddenCount > 0 || showAll)) {
                     item(key = "toggle-all") {
-                        TextButton(onClick = { showAll = !showAll }, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (showAll) "Show only the top 5" else "Show all configs ($hiddenCount more)")
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            PillText(if (showAll) "SHOW ONLY THE TOP 5" else "SHOW ALL ($hiddenCount MORE)", onClick = { showAll = !showAll })
+                        }
+                    }
+                }
+                if (!selecting) {
+                    item(key = "add-row") {
+                        val shape = RoundedCornerShape(16.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shape)
+                                .glass(shape)
+                                .clickable { showAdd = true }
+                                .padding(vertical = 16.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("ADD A SERVER", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.5.sp)
                         }
                     }
                 }
@@ -316,6 +366,8 @@ fun PlansScreen(
     }
     confirmDelete?.let { ids ->
         AlertDialog(
+            containerColor = Color(0xFF0B0B0B),
+            shape = RoundedCornerShape(20.dp),
             onDismissRequest = { confirmDelete = null },
             title = { Text(if (ids.size == 1) "Delete this config?" else "Delete ${ids.size} configs?") },
             text = { Text("This cannot be undone.") },
@@ -334,6 +386,32 @@ fun PlansScreen(
 }
 
 // ------------------------------------------------------------------ Pieces
+
+/** A small glass pill with a short label: the buttons above the server list. */
+@Composable
+private fun PillText(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    strong: Boolean = false,
+    tint: Color = Color.White,
+) {
+    val shape = RoundedCornerShape(999.dp)
+    Text(
+        text,
+        color = if (enabled) tint else Color(0xFF555555),
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 1.2.sp,
+        maxLines = 1,
+        modifier = modifier
+            .clip(shape)
+            .glass(shape, strong)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 8.dp),
+    )
+}
 
 @Composable
 private fun SourceCard(
@@ -403,16 +481,15 @@ private fun ConfigRow(
     onDown: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val container by animateColorAsState(
-        if (isCurrent) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
-        tween(400),
-        label = "rowColor",
-    )
     val needsLogin = profile.isOpenVpn && profile.outbound.str("needs_auth") == "true"
     val hasLogin = !profile.outbound.str("username").isNullOrEmpty()
-    Card(
-        modifier = modifier.fillMaxWidth().clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = container),
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .glass(shape, selected = isCurrent || isPick)
+            .clickable(onClick = onClick),
     ) {
         Row(
             modifier = Modifier.padding(start = if (selecting) 4.dp else 16.dp, top = 6.dp, bottom = 6.dp, end = 2.dp),
@@ -451,7 +528,7 @@ private fun ConfigRow(
                 }
             }
             IconButton(onClick = onInfo) {
-                Icon(Icons.Filled.Info, contentDescription = "Info", modifier = Modifier.size(22.dp))
+                Icon(Icons.Filled.Info, contentDescription = "Info", tint = Color.White, modifier = Modifier.size(22.dp))
             }
         }
     }
@@ -476,6 +553,8 @@ private fun InfoDialog(
         else -> "  -  last ping: $ping ms"
     }
     AlertDialog(
+        containerColor = Color(0xFF0B0B0B),
+        shape = RoundedCornerShape(20.dp),
         onDismissRequest = onDismiss,
         title = { Text("Config info") },
         text = {
