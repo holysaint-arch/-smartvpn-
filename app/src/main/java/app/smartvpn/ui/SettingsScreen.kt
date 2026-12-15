@@ -221,10 +221,6 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
 
             GroupLabel("SUPPORT")
             MatteCard {
-                SettingRow("Report a problem", hint = "Opens the project page on GitHub", onClick = { open("$GITHUB_URL/issues") }) {
-                    LineIcon(LineIcons.ChevronRight, palette.muted, 16.dp)
-                }
-                RowDivider()
                 SettingRow(
                     "Export engine logs",
                     hint = if (logs.isEmpty()) "The log is empty" else "${logs.size} lines, saved as a text file. They can contain server names, so check before sharing.",
@@ -241,10 +237,6 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
             GroupLabel("ABOUT")
             MatteCard {
                 SettingRow("App version") { ValueText(version) }
-                RowDivider()
-                SettingRow("Source code", hint = "ETERNAL on GitHub", onClick = { open(GITHUB_URL) }) {
-                    LineIcon(LineIcons.ChevronRight, palette.muted, 16.dp)
-                }
             }
             Spacer(Modifier.height(24.dp))
         }

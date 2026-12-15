@@ -48,9 +48,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.smartvpn.data.UserPrefs
 import app.smartvpn.vpn.VpnStatus
 
-const val GITHUB_URL = "https://github.com/holysaint-arch/-smartvpn-"
 
-/** Profile: email for plan receipts, the project's GitHub link, and log export. */
+/** Profile: email for plan receipts and log export. */
 @Composable
 fun ProfileScreen(onBack: () -> Unit) {
     val prefs by UserPrefs.state.collectAsStateWithLifecycle()
@@ -141,18 +140,6 @@ fun ProfileScreen(onBack: () -> Unit) {
                 }
             }
 
-            LinkRow(
-                title = "ETERNAL on GitHub",
-                subtitle = "Source code and updates",
-                icon = { Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null) },
-                onClick = {
-                    try {
-                        uriHandler.openUri(GITHUB_URL)
-                    } catch (e: Exception) {
-                        Toast.makeText(context, GITHUB_URL, Toast.LENGTH_LONG).show()
-                    }
-                },
-            )
             LinkRow(
                 title = "Export logs",
                 subtitle = if (logs.isEmpty()) "The log is empty" else "${logs.size} lines. Save as a text file to send to support",
