@@ -11,6 +11,13 @@ enum class IpMode(val label: String, val hint: String) {
     ADAPTIVE("Adaptive", "IPv4 first, IPv6 when a site only has that."),
 }
 
+/** Which look the app uses. SYSTEM follows the phone's dark or light setting. */
+enum class ThemeMode(val label: String, val hint: String) {
+    SYSTEM("System", "Follows your phone's dark or light setting"),
+    LIGHT("Light", "Frosted white glass with dark ink"),
+    DARK("Dark", "Smoked glass on black"),
+}
+
 enum class SortMode(val label: String) {
     MANUAL("Manual"),
     PING("Ping"),
@@ -33,6 +40,8 @@ data class Prefs(
     val source: String = "personal",
     /** false = Neue Montreal (default, needs the font files); true = the phone's own system font. */
     val systemFont: Boolean = false,
+    /** Dark, light, or follow the phone. */
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     /** The config the user picked. Stays until they pick another; the eye connects to it. "" = none (Smart Connect). */
     val selectedId: String = "",
     /** When the picked config fails, connect to the fastest working one (the pick is never overwritten). */
@@ -84,6 +93,7 @@ object UserPrefs {
             sort = runCatching { SortMode.valueOf(p.getString("sort", "MANUAL")!!) }.getOrDefault(SortMode.MANUAL),
             source = p.getString("source", "personal") ?: "personal",
             systemFont = p.getBoolean("sysfont", false),
+            themeMode = runCatching { ThemeMode.valueOf(p.getString("theme", "SYSTEM")!!) }.getOrDefault(ThemeMode.SYSTEM),
             selectedId = p.getString("selected", "") ?: "",
             fallback = p.getBoolean("fallback", true),
             reducedMotion = p.getBoolean("reduced", false),
@@ -107,6 +117,7 @@ object UserPrefs {
             .putString("sort", v.sort.name)
             .putString("source", v.source)
             .putBoolean("sysfont", v.systemFont)
+            .putString("theme", v.themeMode.name)
             .putString("selected", v.selectedId)
             .putBoolean("fallback", v.fallback)
             .putBoolean("reduced", v.reducedMotion)

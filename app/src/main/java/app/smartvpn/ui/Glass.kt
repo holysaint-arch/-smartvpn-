@@ -3,7 +3,9 @@ package app.smartvpn.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -11,61 +13,92 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 
-// The surfaces of ETERNAL's smoked-glass design: a dark diagonal gradient, a soft sheen across the top-left, a
-// hairline border and one bright highlight along the top edge. Compose cannot blur what is behind a panel, so the
-// panels are tinted instead; on a pure black page the difference is small.
+// The surfaces of ETERNAL's glass design, in two modes.
+//  Dark:  smoked glass, a dark diagonal gradient on black with a soft sheen and a bright hairline.
+//  Light: frosted alabaster, white glass fading to warm grey with a white sheen and a dark hairline.
+// Both have a soft sheen across the top-left, a hairline border and one bright highlight along the top edge.
+// Compose cannot blur what is behind a panel, so the panels are tinted instead.
 
-private val Line = Color.White
+private class GlassBrushes(val tint: Brush, val sheen: Brush)
 
-private val SmokedGlass = Brush.linearGradient(
-    0f to Color.White.copy(alpha = 0.075f),
-    0.48f to Color.White.copy(alpha = 0.018f),
-    1f to Color.Black.copy(alpha = 0.68f),
-    start = Offset.Zero,
-    end = Offset.Infinite,
-)
+private fun brushesFor(dark: Boolean): GlassBrushes = if (dark) {
+    GlassBrushes(
+        tint = Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0.075f),
+            0.48f to Color.White.copy(alpha = 0.018f),
+            1f to Color.Black.copy(alpha = 0.68f),
+            start = Offset.Zero,
+            end = Offset.Infinite,
+        ),
+        sheen = Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0.065f),
+            0.44f to Color.White.copy(alpha = 0.018f),
+            0.446f to Color.Transparent,
+            1f to Color.Transparent,
+            start = Offset.Zero,
+            end = Offset.Infinite,
+        ),
+    )
+} else {
+    GlassBrushes(
+        tint = Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0.86f),
+            0.48f to Color.White.copy(alpha = 0.56f),
+            1f to Color(0xFFEBE9E3).copy(alpha = 0.78f),
+            start = Offset.Zero,
+            end = Offset.Infinite,
+        ),
+        sheen = Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0.55f),
+            0.44f to Color.White.copy(alpha = 0.14f),
+            0.446f to Color.Transparent,
+            1f to Color.Transparent,
+            start = Offset.Zero,
+            end = Offset.Infinite,
+        ),
+    )
+}
 
-private val Sheen = Brush.linearGradient(
-    0f to Color.White.copy(alpha = 0.065f),
-    0.44f to Color.White.copy(alpha = 0.018f),
-    0.446f to Color.Transparent,
-    1f to Color.Transparent,
-    start = Offset.Zero,
-    end = Offset.Infinite,
-)
-
-private fun Modifier.smoked(shape: Shape, border: Float, highlight: Boolean): Modifier = this
-    .background(Color(0xFF050505), shape)
-    .background(SmokedGlass, shape)
-    .background(Sheen, shape)
-    .border(1.dp, Line.copy(alpha = border), shape)
-    .drawBehind {
-        if (highlight) {
-            // The thin bright line along the top edge, from about 16% to 56% of the width.
-            drawLine(
-                brush = Brush.horizontalGradient(
-                    listOf(Color.Transparent, Color.White.copy(alpha = 0.55f), Color.Transparent),
-                    startX = size.width * 0.16f,
-                    endX = size.width * 0.56f,
-                ),
-                start = Offset(size.width * 0.16f, 0.5f),
-                end = Offset(size.width * 0.56f, 0.5f),
-                strokeWidth = 1.dp.toPx(),
-            )
+private fun Modifier.smoked(shape: Shape, strong: Boolean, highlight: Boolean): Modifier = composed {
+    val p = LocalPalette.current
+    val brushes = remember(p.dark) { brushesFor(p.dark) }
+    val topLine = Color.White.copy(alpha = if (p.dark) 0.55f else 0.95f)
+    this
+        .background(if (p.dark) Color(0xFF050505) else Color.Transparent, shape)
+        .background(brushes.tint, shape)
+        .background(brushes.sheen, shape)
+        .border(1.dp, if (strong) p.borderStrong else p.borderSoft, shape)
+        .drawBehind {
+            if (highlight) {
+                // The thin bright line along the top edge, from about 16% to 56% of the width.
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        listOf(Color.Transparent, topLine, Color.Transparent),
+                        startX = size.width * 0.16f,
+                        endX = size.width * 0.56f,
+                    ),
+                    start = Offset(size.width * 0.16f, 0.5f),
+                    end = Offset(size.width * 0.56f, 0.5f),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
         }
-    }
+}
 
-/** A page card. [selected] brightens its border. */
+/** A page card. [selected] strengthens its border. */
 fun Modifier.glass(shape: Shape, selected: Boolean = false): Modifier =
-    smoked(shape, if (selected) 0.44f else 0.16f, highlight = true)
+    smoked(shape, selected, highlight = true)
 
 /** A row or button outline. */
 fun Modifier.outlinedPill(shape: Shape, selected: Boolean = false): Modifier =
-    smoked(shape, if (selected) 0.44f else 0.16f, highlight = true)
+    smoked(shape, selected, highlight = true)
 
-fun Modifier.glassDock(shape: Shape): Modifier = smoked(shape, 0.16f, highlight = true)
+fun Modifier.glassDock(shape: Shape): Modifier = smoked(shape, false, highlight = true)
 
 fun Modifier.actionPill(shape: Shape, strong: Boolean): Modifier =
-    smoked(shape, if (strong) 0.44f else 0.16f, highlight = strong)
+    smoked(shape, strong, highlight = strong)
 
-fun Modifier.glassRing(alpha: Float): Modifier = this.border(1.dp, Line.copy(alpha = alpha), CircleShape)
+/** A thin round outline at the given strength (0..1 of the mode's line color). */
+fun Modifier.glassRing(alpha: Float): Modifier = composed {
+    this.border(1.dp, LocalPalette.current.lineBase.copy(alpha = alpha), CircleShape)
+}

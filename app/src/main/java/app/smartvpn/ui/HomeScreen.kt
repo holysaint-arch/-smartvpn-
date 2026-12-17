@@ -57,7 +57,6 @@ import java.util.Locale
 import kotlin.math.max
 
 private val Mono = FontFamily.Monospace
-private val Faint = Color(0xFF666666)
 
 /**
  * The home page: a title bar, the morphing ring (the one big tap target), and three quiet rows underneath.
@@ -128,7 +127,7 @@ fun HomeScreen(
 
     Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
         Header(statusText = statusText, state = state, onProfile = onProfile)
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(LocalPalette.current.hairline))
 
         MorphingRing(
             kind = kind,
@@ -191,7 +190,7 @@ fun HomeScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Box(Modifier.padding(horizontal = 12.dp).width(1.dp).height(26.dp).background(Hairline))
+                Box(Modifier.padding(horizontal = 12.dp).width(1.dp).height(26.dp).background(LocalPalette.current.hairline))
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                     SmallLabel(if (connected) "SESSION LATENCY" else "LAST MEASURED LATENCY")
                     Text(
@@ -228,7 +227,7 @@ fun HomeScreen(
                     trailing = {
                         Box(
                             Modifier.size(6.dp).clip(CircleShape)
-                                .then(if (prefs.killSwitch) Modifier.background(Color.White) else Modifier.border(1.dp, Faint, CircleShape)),
+                                .then(if (prefs.killSwitch) Modifier.background(LocalPalette.current.text) else Modifier.border(1.dp, LocalPalette.current.faint, CircleShape)),
                         )
                     },
                 )
@@ -257,7 +256,7 @@ fun HomeScreen(
             ) {
                 val codeShape = RoundedCornerShape(10.dp)
                 Box(
-                    Modifier.size(34.dp).clip(codeShape).background(Color(0xFF111111), codeShape).border(1.dp, Hairline, codeShape),
+                    Modifier.size(34.dp).clip(codeShape).background(LocalPalette.current.field, codeShape).border(1.dp, LocalPalette.current.hairline, codeShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(code, color = palette.text, fontSize = 10.sp, fontFamily = Mono, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp)
@@ -308,7 +307,7 @@ fun HomeScreen(
             }
             Text(
                 "Applies the next time you connect. A server you picked yourself is always used as it is.",
-                color = Faint,
+                color = LocalPalette.current.faint,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(top = 6.dp),
             )
@@ -327,7 +326,7 @@ private fun Header(statusText: String, state: VpnState, onProfile: () -> Unit) {
         is VpnState.Connecting -> palette.text.copy(alpha = 0.8f)
         is VpnState.Failed -> palette.muted
         VpnState.Paused -> palette.muted
-        VpnState.Disconnected -> Faint
+        VpnState.Disconnected -> palette.faint
     }
     val label = when (state) {
         is VpnState.Connected, is VpnState.Connecting, is VpnState.Failed -> palette.text
@@ -362,7 +361,7 @@ private fun Header(statusText: String, state: VpnState, onProfile: () -> Unit) {
 
 @Composable
 private fun SmallLabel(text: String) {
-    Text(text, color = Faint, fontSize = 8.5.sp, letterSpacing = 1.5.sp, maxLines = 1)
+    Text(text, color = LocalPalette.current.faint, fontSize = 8.5.sp, letterSpacing = 1.5.sp, maxLines = 1)
 }
 
 @Composable
@@ -386,7 +385,7 @@ private fun QuickButton(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(label, color = Faint, fontSize = 8.5.sp, letterSpacing = 1.4.sp, maxLines = 1)
+            Text(label, color = palette.faint, fontSize = 8.5.sp, letterSpacing = 1.4.sp, maxLines = 1)
             Text(value, color = palette.text, fontSize = 10.5.sp, fontFamily = Mono, letterSpacing = 1.1.sp, maxLines = 1)
         }
         Spacer(Modifier.width(6.dp))

@@ -231,7 +231,7 @@ private fun Diagnostics() {
         }
         Text(
             "There is no packet-loss or DNS-leak test in the app, so those are not shown.",
-            color = Disabled, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 4.dp),
+            color = LocalPalette.current.faint, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 4.dp),
         )
         MonoButton(
             "COPY REPORT",

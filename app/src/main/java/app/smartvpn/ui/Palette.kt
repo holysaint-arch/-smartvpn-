@@ -12,10 +12,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.ExperimentalTextApi
 
 /**
- * The colors and font of ETERNAL. There is one look: frosted glass over slowly moving light ribbons, on near-black.
+ * The colors and font of ETERNAL. There is one design in two modes: frosted glass over slowly moving light ribbons,
+ * on near-black (dark) or on warm white alabaster (light). Structure, sizes and motion are the same in both.
  *
- * Names: [glow] is the accent (cool cyan), [glowSecondary] the warm amber that the ribbons also use,
- * [surfaceHigh] the raised surface. [muted] is white at about 62% over the page, as a solid color.
+ * Names: [glow] is the strong ink (white in dark, near-black in light), [glowSecondary] the softer ink,
+ * [surfaceHigh] the raised surface. [muted] is secondary text; [faint] and [disabled] are the quieter greys.
  * Contrast is checked in PaletteTest.
  */
 data class Palette(
@@ -33,6 +34,42 @@ data class Palette(
     val warn: Color,
     val danger: Color,
     val fonts: FontFamily,
+    // ---- the rest differs between dark and light; the defaults are the dark values ----
+    val dark: Boolean = true,
+    /** The color every hairline and outline is drawn in (at some alpha): white on dark, black on light. */
+    val lineBase: Color = Color.White,
+    val hairline: Color = Color.White.copy(alpha = 0.12f),
+    val hairlineStrong: Color = Color.White.copy(alpha = 0.55f),
+    val borderSoft: Color = Color.White.copy(alpha = 0.16f),
+    val borderStrong: Color = Color.White.copy(alpha = 0.44f),
+    val faint: Color = Color(0xFF666666),
+    val disabled: Color = Color(0xFF666666),
+    /** A recessed fill: a switch that is off, a small code chip, a disabled button. */
+    val field: Color = Color(0xFF111111),
+    /** The fill of a secondary button. */
+    val fieldHigh: Color = Color(0xFF090909),
+    /** Delete and other destructive actions. */
+    val destructive: Color = Color(0xFFFF8A80),
+    /** The selected tab inside a page: a two-color fill, its border and its text. */
+    val selectedFillA: Color = Color.White.copy(alpha = 0.14f),
+    val selectedFillB: Color = Color.White.copy(alpha = 0.04f),
+    val selectedBorder: Color = Color.White.copy(alpha = 0.26f),
+    val selectedText: Color = Color.White,
+    /** A switch that is on. */
+    val switchOnTrack: Color = Color.White.copy(alpha = 0.16f),
+    val switchOnBorder: Color = Color.White.copy(alpha = 0.55f),
+    val switchKnobOn: Color = Color.White,
+    /** The bottom bar and the bottom sheets (top color, bottom color), and the bright line along a sheet's top edge. */
+    val dockTop: Color = Color(0xC7101010),
+    val dockBottom: Color = Color(0xF0040404),
+    val sheetA: Color = Color(0xE0181818),
+    val sheetB: Color = Color(0xF0080808),
+    val sheetC: Color = Color(0xFA020202),
+    val sheetEdge: Color = Color.White.copy(alpha = 0.24f),
+    val sheetHandle: Color = Color.White.copy(alpha = 0.28f),
+    /** The page behind everything: a base and a lift near the middle. */
+    val pageBase: Color = Color.Black,
+    val pageLift: Color = Color.White.copy(alpha = 0.022f),
 )
 
 val LocalPalette = staticCompositionLocalOf { eternalPalette() }
@@ -56,8 +93,9 @@ internal fun contrastRatio(a: Color, b: Color): Double {
     return (maxOf(x, y) + 0.05) / (minOf(x, y) + 0.05)
 }
 
-/** Pure (no Android classes), so it works in unit tests. */
-fun eternalPalette(): Palette {
+/** Pure (no Android classes), so it works in unit tests. [dark] = false gives the light mode. */
+fun eternalPalette(dark: Boolean = true): Palette {
+    if (!dark) return lightPalette()
     // Pure black and white. The design uses no accent color at all; hierarchy comes from white, grey and borders.
     val white = Color(0xFFFFFFFF)
     return Palette(
@@ -74,6 +112,54 @@ fun eternalPalette(): Palette {
         warn = Color(0xFFA0A0A0),
         danger = white,
         fonts = FontFamily.SansSerif,
+    )
+}
+
+/** Frosted alabaster: warm white page, white glass, near-black ink. The values come from the approved light design. */
+private fun lightPalette(): Palette {
+    val ink = Color(0xFF0A0A0A)
+    val black = Color.Black
+    return Palette(
+        background = Color(0xFFF7F6F2),
+        surface = Color(0xFFFFFFFF),
+        surfaceHigh = Color(0xFFECEAE4),
+        glow = ink,
+        glowSecondary = Color(0xFF525252),
+        highlight = ink,
+        text = ink,
+        muted = Color(0xFF525252),
+        onGlow = Color(0xFFFFFFFF),
+        ok = ink,
+        warn = Color(0xFF525252),
+        danger = ink,
+        fonts = FontFamily.SansSerif,
+        dark = false,
+        lineBase = black,
+        hairline = black.copy(alpha = 0.10f),
+        hairlineStrong = black.copy(alpha = 0.36f),
+        borderSoft = black.copy(alpha = 0.11f),
+        borderStrong = black.copy(alpha = 0.36f),
+        faint = Color(0xFF666666),
+        disabled = Color(0xFF9E9E9E),
+        field = Color(0xFFE2E0DA),
+        fieldHigh = Color(0xFFFFFFFF),
+        destructive = Color(0xFFB3261E),
+        selectedFillA = Color(0xFF161616),
+        selectedFillB = Color(0xFF050505),
+        selectedBorder = ink,
+        selectedText = Color(0xFFFFFFFF),
+        switchOnTrack = Color(0xFF0A0A0A),
+        switchOnBorder = ink,
+        switchKnobOn = Color(0xFFFFFFFF),
+        dockTop = Color(0xD1FCFBF8),
+        dockBottom = Color(0xF0EEECE6),
+        sheetA = Color(0xF0FFFFFF),
+        sheetB = Color(0xF5F7F6F2),
+        sheetC = Color(0xFAEEECE6),
+        sheetEdge = Color.White.copy(alpha = 0.95f),
+        sheetHandle = black.copy(alpha = 0.20f),
+        pageBase = Color(0xFFEFEDE8),
+        pageLift = Color(0xFFFFFFFF),
     )
 }
 

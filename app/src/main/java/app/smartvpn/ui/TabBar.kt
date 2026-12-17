@@ -16,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -24,15 +23,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** The bottom bar: exactly three tabs, Home, Stats and Settings. The selected one is white, the others dim grey. */
+/** The bottom bar: exactly three tabs, Home, Stats and Settings. The selected one is full ink, the others dim grey. */
 @Composable
 fun EternalTabBar(selected: String, onSelect: (String) -> Unit) {
+    val p = LocalPalette.current
     Column(
         Modifier.fillMaxWidth().background(
-            Brush.verticalGradient(listOf(Color(0xC7101010), Color(0xF0040404))),
+            Brush.verticalGradient(listOf(p.dockTop, p.dockBottom)),
         ),
     ) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.14f)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(p.lineBase.copy(alpha = if (p.dark) 0.14f else 0.10f)))
         Row(
             modifier = Modifier
                 .navigationBarsPadding()
@@ -50,7 +50,8 @@ fun EternalTabBar(selected: String, onSelect: (String) -> Unit) {
 
 @Composable
 private fun RowScope.TabItem(label: String, icon: List<IconStroke>, isSelected: Boolean, onClick: () -> Unit) {
-    val tint = if (isSelected) Color.White else Color(0xFF666666)
+    val p = LocalPalette.current
+    val tint = if (isSelected) p.text else p.faint
     Column(
         modifier = Modifier
             .semantics { selected = isSelected }

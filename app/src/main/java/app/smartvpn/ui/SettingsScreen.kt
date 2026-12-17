@@ -56,6 +56,7 @@ import app.smartvpn.data.AppSettings
 import app.smartvpn.data.ProfileStore
 import app.smartvpn.data.IpMode
 import app.smartvpn.data.ShareSettings
+import app.smartvpn.data.ThemeMode
 import app.smartvpn.data.UserPrefs
 import app.smartvpn.data.looksLikeDns
 import app.smartvpn.data.TransportMode
@@ -114,6 +115,10 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
         ) {
             GroupLabel("APPEARANCE")
             MatteCard {
+                SettingRow("Theme", hint = prefs.themeMode.hint, onClick = { sheet = "theme" }) {
+                    ValueText(prefs.themeMode.label.uppercase())
+                }
+                RowDivider()
                 SettingRow(
                     "Font",
                     hint = if (!prefs.systemFont && !hasMontreal) "$APP_FONT_NAME files are not installed, so the system font shows" else null,
@@ -203,7 +208,7 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
                 SwitchRow("Block malicious sites", "Blocks known malware and phishing domains", prefs.blockMalicious) { v -> UserPrefs.edit { it.copy(blockMalicious = v) } }
                 Text(
                     "Blocking works through a filtering DNS server. Apps that bring their own private DNS can get around it.",
-                    color = Disabled, fontSize = 10.5.sp, modifier = Modifier.padding(top = 6.dp),
+                    color = LocalPalette.current.faint, fontSize = 10.5.sp, modifier = Modifier.padding(top = 6.dp),
                 )
             }
 
@@ -243,6 +248,14 @@ fun SettingsScreen(onBack: () -> Unit, onAddTile: (() -> Unit)?) {
     }
 
     when (sheet) {
+        "theme" -> ChoiceSheet("THEME", onDismiss = { sheet = null }) {
+            ThemeMode.entries.forEach { mode ->
+                ChoiceRow(mode.label, mode.hint, prefs.themeMode == mode) {
+                    UserPrefs.edit { it.copy(themeMode = mode) }
+                    sheet = null
+                }
+            }
+        }
         "font" -> ChoiceSheet("FONT", onDismiss = { sheet = null }) {
             ChoiceRow(APP_FONT_NAME, if (hasMontreal) "Default" else "Font files are not installed yet", !prefs.systemFont) {
                 UserPrefs.edit { it.copy(systemFont = false) }

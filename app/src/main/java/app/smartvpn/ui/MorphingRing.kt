@@ -285,6 +285,7 @@ fun MorphingRing(
         }
     }
 
+    val dark = LocalPalette.current.dark
     val tables = remember { RingTables() }
     val xs = remember { FloatArray(SEGMENTS + 1) }
     val ys = remember { FloatArray(SEGMENTS + 1) }
@@ -309,7 +310,7 @@ fun MorphingRing(
                 .size(268.dp)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
         ) {
-            drawRing(motion, kind, if (reducedMotion) 0.35f else 1f, tables, xs, ys, gx, gy, ring, ghost)
+            drawRing(motion, kind, if (reducedMotion) 0.35f else 1f, dark, tables, xs, ys, gx, gy, ring, ghost)
         }
         StatusOverlay(kind = kind, primary = primary, sub = sub, sinceMs = sinceMs, onTryAgain = onTryAgain)
     }
@@ -317,11 +318,22 @@ fun MorphingRing(
 
 @Composable
 private fun StatusOverlay(kind: EntityKind, primary: String, sub: String, sinceMs: Long, onTryAgain: () -> Unit) {
-    val primaryColor = when (kind) {
-        EntityKind.CONNECTED -> Color.White
-        EntityKind.CONNECTING -> Color(0xFFE2E2E2)
-        EntityKind.FAILED -> Color(0xFFB8B8B8)
-        EntityKind.OFF -> Color(0xFF888888)
+    val p = LocalPalette.current
+    val dark = p.dark
+    val primaryColor = if (dark) {
+        when (kind) {
+            EntityKind.CONNECTED -> Color.White
+            EntityKind.CONNECTING -> Color(0xFFE2E2E2)
+            EntityKind.FAILED -> Color(0xFFB8B8B8)
+            EntityKind.OFF -> Color(0xFF888888)
+        }
+    } else {
+        when (kind) {
+            EntityKind.CONNECTED -> Color(0xFF0A0A0A)
+            EntityKind.CONNECTING -> Color(0xFF242424)
+            EntityKind.FAILED -> Color(0xFF4A4A4A)
+            EntityKind.OFF -> Color(0xFF6E6E6E)
+        }
     }
     // The soft pulse and the progress sweep exist only while connecting, so a resting screen runs no animation.
     val pulse = if (kind == EntityKind.CONNECTING) {
@@ -349,7 +361,7 @@ private fun StatusOverlay(kind: EntityKind, primary: String, sub: String, sinceM
             maxLines = 1,
             modifier = Modifier.graphicsLayer { alpha = pulse },
             style = LocalTextStyle.current.copy(
-                shadow = if (kind == EntityKind.CONNECTED) Shadow(Color.White.copy(alpha = 0.32f), Offset.Zero, 18f) else null,
+                shadow = if (kind == EntityKind.CONNECTED && dark) Shadow(Color.White.copy(alpha = 0.32f), Offset.Zero, 18f) else null,
             ),
         )
         if (kind == EntityKind.CONNECTING) {
@@ -359,14 +371,14 @@ private fun StatusOverlay(kind: EntityKind, primary: String, sub: String, sinceM
                     .width(68.dp)
                     .height(1.5.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.12f)),
+                    .background(p.lineBase.copy(alpha = if (dark) 0.12f else 0.10f)),
             ) {
                 Box(
                     Modifier
                         .width(31.dp)
                         .height(1.5.dp)
                         .graphicsLayer { translationX = sweep * 31.dp.toPx() }
-                        .background(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.85f), Color.Transparent))),
+                        .background(Brush.horizontalGradient(listOf(Color.Transparent, (if (dark) Color.White else Color(0xFF0A0A0A)).copy(alpha = 0.85f), Color.Transparent))),
                 )
             }
         }
@@ -374,7 +386,7 @@ private fun StatusOverlay(kind: EntityKind, primary: String, sub: String, sinceM
         val subText = if (kind == EntityKind.CONNECTED && sinceMs > 0L) sessionText(sinceMs) else sub
         Text(
             subText,
-            color = Color(0xFF7D7D7D),
+            color = if (dark) Color(0xFF7D7D7D) else Color(0xFF7A7A7A),
             fontSize = 10.sp,
             letterSpacing = 1.8.sp,
             maxLines = 1,
@@ -383,15 +395,15 @@ private fun StatusOverlay(kind: EntityKind, primary: String, sub: String, sinceM
         if (kind == EntityKind.FAILED) {
             Text(
                 "TRY AGAIN",
-                color = Color(0xFFD4D4D4),
+                color = if (dark) Color(0xFFD4D4D4) else Color(0xFF1F1F1F),
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 2.1.sp,
                 modifier = Modifier
                     .padding(top = 11.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                    .background(p.lineBase.copy(alpha = if (dark) 0.06f else 0.04f))
+                    .border(1.dp, p.lineBase.copy(alpha = 0.22f), CircleShape)
                     .clickable(role = Role.Button, onClick = onTryAgain)
                     .padding(horizontal = 15.dp, vertical = 6.dp),
             )
@@ -416,6 +428,7 @@ private fun DrawScope.drawRing(
     m: RingMotion,
     kind: EntityKind,
     motionScale: Float,
+    dark: Boolean,
     tb: RingTables,
     xs: FloatArray,
     ys: FloatArray,
@@ -444,22 +457,41 @@ private fun DrawScope.drawRing(
         EntityKind.CONNECTING -> t * 1.45f * motionScale
         else -> -0.65f
     }
-    val halo = when (kind) {
-        EntityKind.CONNECTED -> 0.24f
-        EntityKind.CONNECTING -> 0.20f
-        EntityKind.FAILED -> 0.06f
-        EntityKind.OFF -> 0.11f
+    // Dark mode paints light onto black (added together); light mode paints ink onto white (laid over it).
+    val halo = if (dark) {
+        when (kind) {
+            EntityKind.CONNECTED -> 0.24f
+            EntityKind.CONNECTING -> 0.20f
+            EntityKind.FAILED -> 0.06f
+            EntityKind.OFF -> 0.11f
+        }
+    } else {
+        when (kind) {
+            EntityKind.CONNECTED -> 0.14f
+            EntityKind.CONNECTING -> 0.12f
+            EntityKind.FAILED -> 0.04f
+            EntityKind.OFF -> 0.07f
+        }
     }
+    val blend = if (dark) BlendMode.Plus else BlendMode.SrcOver
+    val haloColor = if (dark) Color.White else Color(0xFF0C0C0E)
+    val ghostColor = if (dark) Color(0xFFDCE1E8) else Color(0xFF3C3E44)
+    val rimColor = if (dark) Color(0xFFF5F7FA) else Color(0xFF0E0E12)
+    val rimBase = if (dark) 0.16f else 0.20f
+    val rimGain = if (dark) 0.84f else 0.76f
+    val rimCap = if (dark) 1f else 0.96f
 
     withTransform({
         translate(size.width / 2f, size.height / 2f)
         scale(unit, unit, pivot = Offset.Zero)
     }) {
-        // Dark smoked-glass disc behind the status text.
+        // The disc behind the status text: dark smoked glass, or pale frosted alabaster.
+        val discCenter = if (dark) Color(0xDB0C0C0C) else Color(0xE0FFFFFF)
+        val discEdge = if (dark) Color(0xEB050505) else Color(0xEBF4F2ED)
         drawCircle(
             brush = Brush.radialGradient(
-                0f to Color(0xDB0C0C0C),
-                0.75f to Color(0xEB050505),
+                0f to discCenter,
+                0.75f to discEdge,
                 1f to Color.Transparent,
                 center = Offset.Zero,
                 radius = BASE_R + 6f,
@@ -470,8 +502,8 @@ private fun DrawScope.drawRing(
         clipPath(disc) {
             drawRect(
                 brush = Brush.linearGradient(
-                    0f to Color.White.copy(alpha = 0.045f),
-                    0.48f to Color.White.copy(alpha = 0.012f),
+                    0f to Color.White.copy(alpha = if (dark) 0.045f else 0.85f),
+                    0.48f to Color.White.copy(alpha = if (dark) 0.012f else 0.25f),
                     0.49f to Color.Transparent,
                     1f to Color.Transparent,
                     start = Offset(-BASE_R, -BASE_R),
@@ -489,18 +521,19 @@ private fun DrawScope.drawRing(
 
         // Pass 1: soft halo (a wide faint stroke under a narrower one stands in for the design's shadow blur).
         val haloWidth = if (kind == EntityKind.CONNECTED) 5.5f else 4.2f
-        drawPath(ring, Color.White.copy(alpha = halo * 0.45f), style = Stroke(haloWidth + 7f, join = StrokeJoin.Round), blendMode = BlendMode.Plus)
-        drawPath(ring, Color.White.copy(alpha = halo), style = Stroke(haloWidth, join = StrokeJoin.Round), blendMode = BlendMode.Plus)
+        drawPath(ring, haloColor.copy(alpha = halo * 0.45f), style = Stroke(haloWidth + 7f, join = StrokeJoin.Round), blendMode = blend)
+        drawPath(ring, haloColor.copy(alpha = halo), style = Stroke(haloWidth, join = StrokeJoin.Round), blendMode = blend)
 
         // Pass 2: the ghost filament that gives depth while connecting and connected.
         if (m.turbulence > 0.03f || m.texture > 0.05f) {
-            val ghostAlpha = (m.turbulence * 0.28f + m.texture * 0.22f).coerceIn(0f, 1f)
+            val ghostAlpha = if (dark) (m.turbulence * 0.28f + m.texture * 0.22f).coerceIn(0f, 1f)
+            else (m.turbulence * 0.24f + m.texture * 0.18f).coerceIn(0f, 1f)
             fillRing(tb, gx, gy, 0.12f, BASE_R - 1.5f, t - 0.18f, turb, curl, tex, tremor)
             ghost.rewind()
             ghost.moveTo(gx[0], gy[0])
             for (i in 1 until SEGMENTS) ghost.lineTo(gx[i], gy[i])
             ghost.close()
-            drawPath(ghost, Color(0xFFDCE1E8).copy(alpha = ghostAlpha), style = Stroke(1.05f, join = StrokeJoin.Round), blendMode = BlendMode.Plus)
+            drawPath(ghost, ghostColor.copy(alpha = ghostAlpha), style = Stroke(1.05f, join = StrokeJoin.Round), blendMode = blend)
         }
 
         // Pass 3: the metallic rim. Brightness and thickness follow two bright arcs that travel around the ring.
@@ -509,19 +542,19 @@ private fun DrawScope.drawRing(
             val dual = abs(cos(theta - specular)).pow(2.2f)
             val secondary = abs(cos(theta - specular + 1.15f)).pow(4f) * 0.35f
             val shimmer = if (kind == EntityKind.CONNECTED) 0.85f + 0.15f * sin(theta * 18f + t * 2.5f) else 1f
-            val lum = ((0.16f + 0.84f * (dual + secondary)) * brightness * shimmer).coerceIn(0f, 1f)
+            val lum = ((rimBase + rimGain * (dual + secondary)) * brightness * shimmer).coerceIn(0f, rimCap)
             val width = when (kind) {
                 EntityKind.CONNECTED -> 1.35f + dual * 1.15f
                 EntityKind.CONNECTING -> 1.15f + dual * 0.95f
                 else -> 1.05f + dual * 0.95f
             }
             drawLine(
-                color = Color(0xFFF5F7FA).copy(alpha = lum),
+                color = rimColor.copy(alpha = lum),
                 start = Offset(xs[i], ys[i]),
                 end = Offset(xs[i + 1], ys[i + 1]),
                 strokeWidth = width,
                 cap = StrokeCap.Round,
-                blendMode = BlendMode.Plus,
+                blendMode = blend,
             )
         }
     }

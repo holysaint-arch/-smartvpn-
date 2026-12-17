@@ -47,4 +47,35 @@ class PaletteTest {
         assertTrue("onGlow on glow ${contrast(p.onGlow, p.glow)}", contrast(p.onGlow, p.glow) >= 4.5)
         assertTrue("glow on background ${contrast(p.glow, p.background)}", contrast(p.glow, p.background) >= 7.0)
     }
+
+    @Test
+    fun lightPaletteKeepsItsColors() {
+        val p = eternalPalette(dark = false)
+        assertEquals(false, p.dark)
+        assertEquals(Color(0xFFF7F6F2), p.background)
+        assertEquals(Color(0xFFFFFFFF), p.surface)
+        assertEquals(Color(0xFFECEAE4), p.surfaceHigh)
+        assertEquals(Color(0xFF0A0A0A), p.text)
+        assertEquals(Color(0xFF525252), p.muted)
+        assertEquals(Color(0xFF0A0A0A), p.glow)
+        assertEquals(Color(0xFFFFFFFF), p.onGlow)
+    }
+
+    @Test
+    fun lightTextIsReadableOnEverySurface() {
+        val p = eternalPalette(dark = false)
+        for (bg in listOf(p.background, p.surface, p.surfaceHigh)) {
+            for ((name, fg) in listOf("text" to p.text, "muted" to p.muted, "faint" to p.faint, "ok" to p.ok, "warn" to p.warn, "danger" to p.danger, "destructive" to p.destructive)) {
+                assertTrue("light $name on $bg is ${contrast(fg, bg)}", contrast(fg, bg) >= 4.5)
+            }
+        }
+    }
+
+    @Test
+    fun lightButtonsAndSelectedTab() {
+        val p = eternalPalette(dark = false)
+        assertTrue("onGlow on glow ${contrast(p.onGlow, p.glow)}", contrast(p.onGlow, p.glow) >= 4.5)
+        assertTrue("glow on background ${contrast(p.glow, p.background)}", contrast(p.glow, p.background) >= 7.0)
+        assertTrue("selected text ${contrast(p.selectedText, p.selectedFillB)}", contrast(p.selectedText, p.selectedFillB) >= 7.0)
+    }
 }

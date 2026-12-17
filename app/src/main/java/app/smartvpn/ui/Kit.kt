@@ -38,11 +38,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// The shared pieces of the black-and-white design: one card, one row, one switch, one button, one sheet.
+// The shared pieces of the black-and-white design (dark or light): one card, one row, one switch, one button, one sheet.
 
-val Hairline = Color.White.copy(alpha = 0.12f)
-val Hairline2 = Color.White.copy(alpha = 0.55f)
-val Disabled = Color(0xFF666666)
+// Colors that depend on the mode are read from the palette (LocalPalette), never written here as fixed values.
 private val Mono = FontFamily.Monospace
 
 /** The small outlined tag next to a title (a state, a count, a version). */
@@ -56,7 +54,7 @@ fun Tag(text: String, modifier: Modifier = Modifier) {
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 1.3.sp,
         maxLines = 1,
-        modifier = modifier.clip(shape).border(1.dp, Hairline, shape).padding(horizontal = 7.dp, vertical = 3.dp),
+        modifier = modifier.clip(shape).border(1.dp, LocalPalette.current.hairline, shape).padding(horizontal = 7.dp, vertical = 3.dp),
     )
 }
 
@@ -93,14 +91,15 @@ fun SubpageHeader(
             }
             trailing?.invoke()
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
     }
 }
 
 /** Two to four tabs inside a page. The selected one is raised with a border. */
 @Composable
 fun SegmentedBar(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    // A smoked-glass pill track; the selected tab is a brighter pill with a border.
+    // A glass pill track; the selected tab is a raised pill with a border.
+    val p = LocalPalette.current
     val track = RoundedCornerShape(999.dp)
     Row(
         modifier = modifier.fillMaxWidth().clip(track).glass(track).padding(3.dp),
@@ -117,12 +116,12 @@ fun SegmentedBar(options: List<String>, selected: Int, onSelect: (Int) -> Unit, 
                         if (on) Modifier
                             .background(
                                 Brush.linearGradient(
-                                    0f to Color.White.copy(alpha = 0.14f),
-                                    1f to Color.White.copy(alpha = 0.04f),
+                                    0f to p.selectedFillA,
+                                    1f to p.selectedFillB,
                                 ),
                                 inner,
                             )
-                            .border(1.dp, Color.White.copy(alpha = 0.26f), inner)
+                            .border(1.dp, p.selectedBorder, inner)
                         else Modifier,
                     )
                     .semantics { contentDescription = label }
@@ -132,7 +131,7 @@ fun SegmentedBar(options: List<String>, selected: Int, onSelect: (Int) -> Unit, 
             ) {
                 Text(
                     label,
-                    color = if (on) Color.White else Color(0xFFA0A0A0),
+                    color = if (on) p.selectedText else p.muted,
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Medium,
                     letterSpacing = 1.3.sp,
@@ -192,24 +191,25 @@ fun SettingRow(
 
 @Composable
 fun RowDivider() {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(LocalPalette.current.hairline))
 }
 
-/** The 40 x 22 switch of the design: white knob, white outline when on. */
+/** The 40 x 22 switch of the design: a knob that slides, an outline that strengthens when on. */
 @Composable
 fun MonoSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    val p = LocalPalette.current
     val shape = RoundedCornerShape(11.dp)
     Box(
         modifier = Modifier
             .size(width = 40.dp, height = 22.dp)
             .clip(shape)
-            .background(if (checked) Color.White.copy(alpha = 0.16f) else Color(0xFF111111), shape)
-            .border(1.dp, if (checked) Hairline2 else Hairline, shape)
+            .background(if (checked) p.switchOnTrack else p.field, shape)
+            .border(1.dp, if (checked) p.switchOnBorder else p.hairline, shape)
             .semantics { contentDescription = if (checked) "On" else "Off" }
             .clickable(role = Role.Switch, onClick = { onChange(!checked) }),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        Box(Modifier.padding(horizontal = 3.dp).size(16.dp).clip(CircleShape).background(if (checked) Color.White else Disabled))
+        Box(Modifier.padding(horizontal = 3.dp).size(16.dp).clip(CircleShape).background(if (checked) p.switchKnobOn else p.disabled))
     }
 }
 
@@ -224,24 +224,25 @@ fun ValueText(text: String) {
     Text(text, color = LocalPalette.current.muted, fontSize = 11.sp, fontFamily = Mono, letterSpacing = 1.sp, maxLines = 1)
 }
 
-/** A button. [primary] is white on black text; otherwise a hairline outline. */
+/** A button. [primary] is a solid ink fill with contrasting text; otherwise a hairline outline. */
 @Composable
 fun MonoButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false, enabled: Boolean = true) {
+    val p = LocalPalette.current
     val shape = RoundedCornerShape(12.dp)
-    val bg = if (primary) Color.White else Color(0xFF090909)
-    val fg = if (primary) Color.Black else Color.White
+    val bg = if (primary) p.glow else p.fieldHigh
+    val fg = if (primary) p.onGlow else p.text
     Box(
         modifier = modifier
             .clip(shape)
-            .background(if (enabled) bg else Color(0xFF111111), shape)
-            .border(1.dp, if (primary) Color.White else Hairline, shape)
+            .background(if (enabled) bg else p.field, shape)
+            .border(1.dp, if (primary) p.glow else p.hairline, shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text,
-            color = if (enabled) fg else Disabled,
+            color = if (enabled) fg else p.disabled,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             letterSpacing = 1.6.sp,
@@ -260,27 +261,28 @@ fun ChoiceRow(label: String, hint: String?, selected: Boolean, onClick: () -> Un
     ) {
         Column(Modifier.weight(1f)) {
             Text(label, color = if (selected) palette.text else palette.muted, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal)
-            if (hint != null) Text(hint, color = Disabled, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+            if (hint != null) Text(hint, color = palette.faint, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
         }
         Box(
-            Modifier.size(18.dp).clip(CircleShape).border(1.dp, if (selected) Color.White else Hairline, CircleShape),
+            Modifier.size(18.dp).clip(CircleShape).border(1.dp, if (selected) palette.text else palette.hairline, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (selected) Box(Modifier.size(8.dp).clip(CircleShape).background(Color.White))
+            if (selected) Box(Modifier.size(8.dp).clip(CircleShape).background(palette.text))
         }
     }
 }
 
-/** A bottom sheet in smoked glass. */
+/** A bottom sheet in glass (smoked on dark, frosted on light). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChoiceSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val p = LocalPalette.current
     val top = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Color.Transparent,
-        contentColor = Color.White,
+        contentColor = p.text,
         shape = top,
         dragHandle = null,
     ) {
@@ -290,22 +292,22 @@ fun ChoiceSheet(title: String, onDismiss: () -> Unit, content: @Composable Colum
                 .clip(top)
                 .background(
                     Brush.linearGradient(
-                        0f to Color(0xE0181818),
-                        0.55f to Color(0xF0080808),
-                        1f to Color(0xFA020202),
+                        0f to p.sheetA,
+                        0.55f to p.sheetB,
+                        1f to p.sheetC,
                         start = Offset.Zero,
                         end = Offset.Infinite,
                     ),
                 )
                 .drawBehind {
-                    drawLine(Color.White.copy(alpha = 0.24f), Offset(0f, 0.5f), Offset(size.width, 0.5f), strokeWidth = 1.dp.toPx())
+                    drawLine(p.sheetEdge, Offset(0f, 0.5f), Offset(size.width, 0.5f), strokeWidth = 1.dp.toPx())
                 }
                 .padding(horizontal = 20.dp)
                 .navigationBarsPadding()
                 .padding(bottom = 16.dp),
         ) {
-            Box(Modifier.padding(top = 12.dp, bottom = 10.dp).align(Alignment.CenterHorizontally).size(width = 36.dp, height = 3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.28f)))
-            Text(title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 2.sp, modifier = Modifier.padding(vertical = 10.dp, horizontal = 2.dp))
+            Box(Modifier.padding(top = 12.dp, bottom = 10.dp).align(Alignment.CenterHorizontally).size(width = 36.dp, height = 3.dp).clip(RoundedCornerShape(2.dp)).background(p.sheetHandle))
+            Text(title, color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 2.sp, modifier = Modifier.padding(vertical = 10.dp, horizontal = 2.dp))
             content()
         }
     }

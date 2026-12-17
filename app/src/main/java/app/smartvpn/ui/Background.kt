@@ -11,21 +11,35 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 /**
- * The page behind everything: pure black with a barely visible lift near the middle, like light on an empty studio floor.
+ * The page behind everything. Dark: pure black with a barely visible lift near the middle, like light on an empty
+ * studio floor. Light: warm white that is brightest near the top and settles to a soft stone at the edges.
  * It is drawn once and never animates, so it costs no battery.
  */
 @Composable
 fun StudioBackground(modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
+    val p = LocalPalette.current
+    Box(modifier = modifier.fillMaxSize().background(p.pageBase)) {
         Canvas(Modifier.fillMaxSize()) {
-            drawRect(
-                brush = Brush.radialGradient(
-                    0f to Color.White.copy(alpha = 0.022f),
-                    1f to Color.Transparent,
-                    center = Offset(size.width * 0.5f, size.height * 0.44f),
-                    radius = size.maxDimension * 0.6f,
-                ),
-            )
+            if (p.dark) {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        0f to p.pageLift,
+                        1f to Color.Transparent,
+                        center = Offset(size.width * 0.5f, size.height * 0.44f),
+                        radius = size.maxDimension * 0.6f,
+                    ),
+                )
+            } else {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        0f to p.pageLift,
+                        0.48f to Color(0xFFF9F8F5),
+                        1f to p.pageBase,
+                        center = Offset(size.width * 0.5f, size.height * 0.28f),
+                        radius = size.maxDimension * 0.9f,
+                    ),
+                )
+            }
         }
     }
 }

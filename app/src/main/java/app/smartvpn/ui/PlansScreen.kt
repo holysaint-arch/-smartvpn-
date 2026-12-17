@@ -202,7 +202,7 @@ fun PlansScreen(
                 Modifier.size(40.dp).clip(CircleShape).glass(CircleShape).clickable { showAdd = true },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.Add, contentDescription = "Add config", tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(Icons.Filled.Add, contentDescription = "Add config", tint = LocalPalette.current.text, modifier = Modifier.size(20.dp))
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -214,7 +214,7 @@ fun PlansScreen(
                 PillText("NONE", onClick = { selected = emptySet() })
                 Text("${selected.size} selected", color = LocalPalette.current.muted, fontSize = 10.5.sp, modifier = Modifier.weight(1f).padding(start = 4.dp))
                 PillText("PING", enabled = selected.isNotEmpty() && !pings.testing, onClick = { onTest(selected) })
-                PillText("DELETE", enabled = selected.isNotEmpty(), tint = Color(0xFFFF8A80), onClick = { confirmDelete = selected })
+                PillText("DELETE", enabled = selected.isNotEmpty(), tint = LocalPalette.current.destructive, onClick = { confirmDelete = selected })
                 PillText("DONE", strong = true, onClick = {
                     selecting = false
                     selected = emptySet()
@@ -245,7 +245,7 @@ fun PlansScreen(
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape).glass(shape).padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("No servers yet", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.sp)
+                    Text("No servers yet", color = LocalPalette.current.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.sp)
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "Paste links, import from the clipboard, scan a QR code or pick files. Supported: VLESS, VMess, Trojan, " +
@@ -278,10 +278,10 @@ fun PlansScreen(
                             }
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
-                        Text("Smart Connect", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text("Smart Connect", color = LocalPalette.current.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Text(
                             if (prefs.selectedId.isEmpty()) "Selected  -  picks the fastest working config" else "Picks the fastest working config",
-                            color = if (prefs.selectedId.isEmpty()) Color.White else LocalPalette.current.muted,
+                            color = if (prefs.selectedId.isEmpty()) LocalPalette.current.text else LocalPalette.current.muted,
                             fontSize = 11.sp,
                             modifier = Modifier.padding(top = 2.dp),
                         )
@@ -339,9 +339,9 @@ fun PlansScreen(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Add, contentDescription = null, tint = LocalPalette.current.text, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("ADD A SERVER", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.5.sp)
+                            Text("ADD A SERVER", color = LocalPalette.current.text, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.5.sp)
                         }
                     }
                 }
@@ -366,7 +366,7 @@ fun PlansScreen(
     }
     confirmDelete?.let { ids ->
         AlertDialog(
-            containerColor = Color(0xFF0B0B0B),
+            containerColor = LocalPalette.current.surface,
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { confirmDelete = null },
             title = { Text(if (ids.size == 1) "Delete this config?" else "Delete ${ids.size} configs?") },
@@ -395,12 +395,13 @@ private fun PillText(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     strong: Boolean = false,
-    tint: Color = Color.White,
+    tint: Color = Color.Unspecified,
 ) {
+    val palette = LocalPalette.current
     val shape = RoundedCornerShape(999.dp)
     Text(
         text,
-        color = if (enabled) tint else Color(0xFF555555),
+        color = if (enabled) (if (tint == Color.Unspecified) palette.text else tint) else palette.disabled,
         fontSize = 10.sp,
         fontWeight = FontWeight.Medium,
         letterSpacing = 1.2.sp,
@@ -528,7 +529,7 @@ private fun ConfigRow(
                 }
             }
             IconButton(onClick = onInfo) {
-                Icon(Icons.Filled.Info, contentDescription = "Info", tint = Color.White, modifier = Modifier.size(22.dp))
+                Icon(Icons.Filled.Info, contentDescription = "Info", tint = LocalPalette.current.text, modifier = Modifier.size(22.dp))
             }
         }
     }
@@ -553,7 +554,7 @@ private fun InfoDialog(
         else -> "  -  last ping: $ping ms"
     }
     AlertDialog(
-        containerColor = Color(0xFF0B0B0B),
+        containerColor = LocalPalette.current.surface,
         shape = RoundedCornerShape(20.dp),
         onDismissRequest = onDismiss,
         title = { Text("Config info") },

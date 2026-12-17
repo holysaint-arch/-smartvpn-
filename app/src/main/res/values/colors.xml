@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What shows for a moment before the first frame: the page color of the phone's current mode. -->
+    <color name="window_bg">#FFEFEDE8</color>
+</resources>
