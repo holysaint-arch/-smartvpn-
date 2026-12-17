@@ -36,6 +36,8 @@ data class Palette(
     val fonts: FontFamily,
     // ---- the rest differs between dark and light; the defaults are the dark values ----
     val dark: Boolean = true,
+    /** Midnight Violet: a dark palette whose glass, page and ring are tinted violet instead of grey. */
+    val violet: Boolean = false,
     /** The color every hairline and outline is drawn in (at some alpha): white on dark, black on light. */
     val lineBase: Color = Color.White,
     val hairline: Color = Color.White.copy(alpha = 0.12f),
@@ -94,7 +96,8 @@ internal fun contrastRatio(a: Color, b: Color): Double {
 }
 
 /** Pure (no Android classes), so it works in unit tests. [dark] = false gives the light mode. */
-fun eternalPalette(dark: Boolean = true): Palette {
+fun eternalPalette(dark: Boolean = true, violet: Boolean = false): Palette {
+    if (violet) return violetPalette()
     if (!dark) return lightPalette()
     // Pure black and white. The design uses no accent color at all; hierarchy comes from white, grey and borders.
     val white = Color(0xFFFFFFFF)
@@ -160,6 +163,54 @@ private fun lightPalette(): Palette {
         sheetHandle = black.copy(alpha = 0.20f),
         pageBase = Color(0xFFEFEDE8),
         pageLift = Color(0xFFFFFFFF),
+    )
+}
+
+/** Midnight Violet: deep indigo page, violet-tinted glass, lavender ink. Values come from the approved violet design. */
+private fun violetPalette(): Palette {
+    val lav = Color(0xFFC4B5FD)
+    return Palette(
+        background = Color(0xFF07050D),
+        surface = Color(0xFF0C0816),
+        surfaceHigh = Color(0xFF1A1230),
+        glow = Color(0xFFA78BFA),
+        glowSecondary = Color(0xFFB0A4C8),
+        highlight = Color(0xFFEDE9FE),
+        text = Color(0xFFFFFFFF),
+        muted = Color(0xFFB0A4C8),
+        onGlow = Color(0xFF07050D),
+        ok = lav,
+        warn = Color(0xFFB0A4C8),
+        danger = Color(0xFFFFB4AB),
+        fonts = FontFamily.SansSerif,
+        dark = true,
+        violet = true,
+        lineBase = lav,
+        hairline = lav.copy(alpha = 0.14f),
+        hairlineStrong = lav.copy(alpha = 0.55f),
+        borderSoft = lav.copy(alpha = 0.18f),
+        borderStrong = lav.copy(alpha = 0.55f),
+        faint = Color(0xFF9186AB),
+        disabled = Color(0xFF564D6B),
+        field = Color(0xFF120C22),
+        fieldHigh = Color(0xFF0C0816),
+        destructive = Color(0xFFFF8A80),
+        selectedFillA = Color(0xFF7F4FF0),
+        selectedFillB = Color(0xFF6D28D9),
+        selectedBorder = lav,
+        selectedText = Color(0xFFFFFFFF),
+        switchOnTrack = Color(0xFFA78BFA).copy(alpha = 0.34f),
+        switchOnBorder = lav.copy(alpha = 0.55f),
+        switchKnobOn = Color(0xFFEDE9FE),
+        dockTop = Color(0xD90F0A1C),
+        dockBottom = Color(0xF505030A),
+        sheetA = Color(0xEB241644),
+        sheetB = Color(0xF20E091C),
+        sheetC = Color(0xFA06040C),
+        sheetEdge = Color(0xFFEDE9FE).copy(alpha = 0.28f),
+        sheetHandle = lav.copy(alpha = 0.34f),
+        pageBase = Color(0xFF07050D),
+        pageLift = Color(0xFF2A1B54),
     )
 }
 

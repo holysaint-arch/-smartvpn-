@@ -107,6 +107,9 @@ class SmartVpnService : VpnService(), PlatformInterface {
 
     private enum class Wake { CHECK, RETEST }
 
+    /** Config text -> "sing-box accepted it". Lives as long as the service process. */
+    private val checkedConfigs = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var mainJob: Job? = null
@@ -300,6 +303,15 @@ class SmartVpnService : VpnService(), PlatformInterface {
         val result = mutableListOf<Entry>()
         for (profile in all) {
             val tag = "s${result.size}"
+            // A config that was already checked in this run is not checked again, so a reconnect with many
+            // servers does not repeat the same work.
+            val cacheKey = profile.outbound.toString()
+            val known = checkedConfigs[cacheKey]
+            if (known == true) {
+                result.add(Entry(profile, tag))
+                continue
+            }
+            if (known == false) continue
             val server = EngineServer(tag, profile.outbound)
             try {
                 val probeConfig = ConfigBuilder.buildMulti(
@@ -307,8 +319,10 @@ class SmartVpnService : VpnService(), PlatformInterface {
                     withTun = false,
                 )
                 Libbox.checkConfig(probeConfig)
+                checkedConfigs[cacheKey] = true
                 result.add(Entry(profile, tag))
             } catch (e: Throwable) {
+                checkedConfigs[cacheKey] = false
                 VpnStatus.log("Skipped ${profile.name}: ${e.message ?: e.javaClass.simpleName}")
             }
         }
@@ -377,7 +391,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
         while (currentCoroutineContext().isActive && wantConnected) {
             if (noNetwork()) {
                 VpnStatus.log("No internet, waiting for a network")
-                VpnStatus.set(VpnState.Connecting("Waiting for the internet"))
+                VpnStatus.set(VpnState.Connecting(STEP_WAITING_FOR_INTERNET))
                 updateNotification("Waiting for the internet...")
                 awaitNetwork()
                 VpnStatus.log("Network is back")
@@ -548,7 +562,18 @@ class SmartVpnService : VpnService(), PlatformInterface {
         releaseKillSwitch()
         wake.tryReceive()
         while (currentCoroutineContext().isActive) {
-            val reason = withTimeoutOrNull(if (failures > 0) 4_000L else 25_000L) { wake.receive() }
+            var reason: Wake? = null
+            if (noNetwork()) {
+                // No internet at all. Do nothing: no probes, no server tests, no rebuild. The engine stays up and
+                // picks the new network by itself; one check follows as soon as a network is back.
+                VpnStatus.set(VpnState.Connecting(STEP_WAITING_FOR_INTERNET))
+                updateNotification("Waiting for the internet...")
+                failures = 0
+                awaitNetwork()
+                VpnStatus.log("Network is back, checking the connection")
+            } else {
+                reason = withTimeoutOrNull(if (failures > 0) 4_000L else 25_000L) { wake.receive() }
+            }
 
             if (reason == Wake.RETEST && smart) {
                 networkKey = NetworkKey.current(this)
@@ -569,6 +594,11 @@ class SmartVpnService : VpnService(), PlatformInterface {
             if (latency != null) {
                 failures = 0
                 VpnStatus.set(VpnState.Connected(current.profile.id, current.profile.name, latency))
+                continue
+            }
+            if (noNetwork()) {
+                // The internet went away while we were checking; that says nothing about the server.
+                failures = 0
                 continue
             }
             failures++
@@ -661,6 +691,15 @@ class SmartVpnService : VpnService(), PlatformInterface {
             var failures = 0
             while (currentCoroutineContext().isActive) {
                 delay(10_000)
+                if (noNetwork()) {
+                    // No internet: wait quietly instead of probing and giving up the connection.
+                    VpnStatus.set(VpnState.Connecting(STEP_WAITING_FOR_INTERNET))
+                    updateNotification("Waiting for the internet...")
+                    failures = 0
+                    awaitNetwork()
+                    VpnStatus.log("Network is back, checking the connection")
+                    continue
+                }
                 if (engine.ended || engine.failure != null) {
                     VpnStatus.log("OpenVPN connection ended: ${engine.failure ?: "closed"}")
                     break
@@ -1173,7 +1212,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
                     listener.updateDefaultInterface("", -1, false, false)
                     if (VpnStatus.state.value is VpnState.Connected) {
                         VpnStatus.log("The internet connection disappeared")
-                        VpnStatus.set(VpnState.Connecting("Waiting for the internet"))
+                        VpnStatus.set(VpnState.Connecting(STEP_WAITING_FOR_INTERNET))
                         wake.trySend(Wake.CHECK)
                     }
                 } else {

@@ -11,11 +11,12 @@ enum class IpMode(val label: String, val hint: String) {
     ADAPTIVE("Adaptive", "IPv4 first, IPv6 when a site only has that."),
 }
 
-/** Which look the app uses. SYSTEM follows the phone's dark or light setting. */
+/** Which look the app uses. SYSTEM follows the phone's dark or light setting; VIOLET is always dark. */
 enum class ThemeMode(val label: String, val hint: String) {
     SYSTEM("System", "Follows your phone's dark or light setting"),
     LIGHT("Light", "Frosted white glass with dark ink"),
     DARK("Dark", "Smoked glass on black"),
+    VIOLET("Midnight Violet", "Violet glass on deep indigo"),
 }
 
 enum class SortMode(val label: String) {

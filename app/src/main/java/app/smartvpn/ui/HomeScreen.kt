@@ -51,6 +51,7 @@ import app.smartvpn.data.ProfileStore
 import app.smartvpn.data.TransportMode
 import app.smartvpn.data.UserPrefs
 import app.smartvpn.data.isCisco
+import app.smartvpn.vpn.STEP_WAITING_FOR_INTERNET
 import app.smartvpn.vpn.VpnState
 import app.smartvpn.vpn.VpnStatus
 import java.util.Locale
@@ -95,15 +96,17 @@ fun HomeScreen(
         primaryAction()
     }
 
+    // With no internet at all nothing is being tried, so the ring rests instead of animating as if work were going on.
+    val waitingForInternet = (state as? VpnState.Connecting)?.step == STEP_WAITING_FOR_INTERNET
     val kind = when (state) {
         is VpnState.Connected -> EntityKind.CONNECTED
-        is VpnState.Connecting -> EntityKind.CONNECTING
+        is VpnState.Connecting -> if (waitingForInternet) EntityKind.OFF else EntityKind.CONNECTING
         is VpnState.Failed -> EntityKind.FAILED
         else -> EntityKind.OFF
     }
     val statusText = when (state) {
         is VpnState.Connected -> "CONNECTED"
-        is VpnState.Connecting -> "CONNECTING"
+        is VpnState.Connecting -> if (waitingForInternet) "WAITING FOR INTERNET" else "CONNECTING"
         is VpnState.Failed -> "CONNECTION FAILED"
         VpnState.Paused -> "PAUSED"
         VpnState.Disconnected -> "DISCONNECTED"
@@ -111,7 +114,7 @@ fun HomeScreen(
     val since by VpnStatus.connectedSince.collectAsStateWithLifecycle()
     // The small line inside the ring. While connected the ring shows the live session time itself.
     val ringSub = when (val st = state) {
-        is VpnState.Connecting -> (picked?.let { if (it.isCisco) "CISCO" else it.protocol.uppercase() } ?: "SMART CONNECT")
+        is VpnState.Connecting -> if (waitingForInternet) "NO INTERNET" else (picked?.let { if (it.isCisco) "CISCO" else it.protocol.uppercase() } ?: "SMART CONNECT")
         is VpnState.Failed -> "TUNNEL NOT ESTABLISHED"
         VpnState.Paused -> "ON HOLD"
         is VpnState.Connected -> "00:00:00"
@@ -119,7 +122,7 @@ fun HomeScreen(
     }
     val whisper = when (val st = state) {
         is VpnState.Connected -> "TOUCH RING TO DISCONNECT"
-        is VpnState.Connecting -> "ESTABLISHING TUNNEL"
+        is VpnState.Connecting -> if (waitingForInternet) "WILL RECONNECT WHEN YOU ARE ONLINE" else "ESTABLISHING TUNNEL"
         is VpnState.Failed -> st.message.uppercase()
         VpnState.Paused -> "TOUCH RING TO RESUME"
         VpnState.Disconnected -> if (hasServers) "TOUCH RING TO ESTABLISH TUNNEL" else "ADD A SERVER TO BEGIN"

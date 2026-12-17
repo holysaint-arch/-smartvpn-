@@ -20,7 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.smartvpn.data.ThemeMode
 import app.smartvpn.data.UserPrefs
 
-/** The ETERNAL look in dark or light (UserPrefs.themeMode), with the font chosen by UserPrefs.systemFont. */
+/** The ETERNAL look in dark, light or Midnight Violet (UserPrefs.themeMode), with the font chosen by UserPrefs.systemFont. */
 @Composable
 fun SmartVpnTheme(content: @Composable () -> Unit) {
     val prefs by UserPrefs.state.collectAsStateWithLifecycle()
@@ -32,9 +32,11 @@ fun SmartVpnTheme(content: @Composable () -> Unit) {
     val dark = when (prefs.themeMode) {
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
+        ThemeMode.VIOLET -> true
         ThemeMode.SYSTEM -> systemDark
     }
-    val palette = remember(fonts, dark) { eternalPalette(dark).copy(fonts = fonts) }
+    val violet = prefs.themeMode == ThemeMode.VIOLET
+    val palette = remember(fonts, dark, violet) { eternalPalette(dark, violet).copy(fonts = fonts) }
     val typography = remember(fonts) { typographyFor(fonts, FontWeight.SemiBold) }
 
     val scheme = remember(palette) {

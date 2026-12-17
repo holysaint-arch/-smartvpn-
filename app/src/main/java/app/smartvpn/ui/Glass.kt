@@ -21,6 +21,26 @@ import androidx.compose.ui.unit.dp
 
 private class GlassBrushes(val tint: Brush, val sheen: Brush)
 
+private val VIOLET_LAV = Color(0xFFC4B5FD)
+
+private fun violetBrushes() = GlassBrushes(
+    tint = Brush.linearGradient(
+        0f to Color(0xFFA78BFA).copy(alpha = 0.14f),
+        0.48f to Color(0xFF4C1D95).copy(alpha = 0.08f),
+        1f to Color(0xFF07050D).copy(alpha = 0.78f),
+        start = Offset.Zero,
+        end = Offset.Infinite,
+    ),
+    sheen = Brush.linearGradient(
+        0f to Color(0xFFEDE9FE).copy(alpha = 0.09f),
+        0.44f to Color(0xFFA78BFA).copy(alpha = 0.025f),
+        0.446f to Color.Transparent,
+        1f to Color.Transparent,
+        start = Offset.Zero,
+        end = Offset.Infinite,
+    ),
+)
+
 private fun brushesFor(dark: Boolean): GlassBrushes = if (dark) {
     GlassBrushes(
         tint = Brush.linearGradient(
@@ -61,10 +81,10 @@ private fun brushesFor(dark: Boolean): GlassBrushes = if (dark) {
 
 private fun Modifier.smoked(shape: Shape, strong: Boolean, highlight: Boolean): Modifier = composed {
     val p = LocalPalette.current
-    val brushes = remember(p.dark) { brushesFor(p.dark) }
-    val topLine = Color.White.copy(alpha = if (p.dark) 0.55f else 0.95f)
+    val brushes = remember(p.dark, p.violet) { if (p.violet) violetBrushes() else brushesFor(p.dark) }
+    val topLine = if (p.violet) Color(0xFFEDE9FE).copy(alpha = 0.45f) else Color.White.copy(alpha = if (p.dark) 0.55f else 0.95f)
     this
-        .background(if (p.dark) Color(0xFF050505) else Color.Transparent, shape)
+        .background(if (p.violet) Color(0xFF07050D) else if (p.dark) Color(0xFF050505) else Color.Transparent, shape)
         .background(brushes.tint, shape)
         .background(brushes.sheen, shape)
         .border(1.dp, if (strong) p.borderStrong else p.borderSoft, shape)

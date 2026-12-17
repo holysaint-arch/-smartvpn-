@@ -8,6 +8,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** The [VpnState.Connecting] step used while there is no internet at all. Nothing is tested or retried until it returns. */
+const val STEP_WAITING_FOR_INTERNET = "Waiting for the internet"
+
 sealed interface VpnState {
     data object Disconnected : VpnState
 

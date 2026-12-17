@@ -20,7 +20,28 @@ fun StudioBackground(modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     Box(modifier = modifier.fillMaxSize().background(p.pageBase)) {
         Canvas(Modifier.fillMaxSize()) {
-            if (p.dark) {
+            if (p.violet) {
+                // Deep indigo floor, with a violet glow high on the page (the approved Midnight Violet background).
+                drawRect(
+                    brush = Brush.radialGradient(
+                        0f to Color(0xFF140D2A),
+                        0.58f to Color(0xFF07050D),
+                        1f to Color(0xFF030206),
+                        center = Offset(size.width * 0.5f, size.height * 0.34f),
+                        radius = size.maxDimension * 0.9f,
+                    ),
+                )
+                drawRect(
+                    brush = Brush.radialGradient(
+                        0f to Color(0xFF2A1B54),
+                        0.38f to Color(0xFF2E1A5E).copy(alpha = 0.42f),
+                        0.74f to Color.Transparent,
+                        1f to Color.Transparent,
+                        center = Offset(size.width * 0.5f, size.height * 0.18f),
+                        radius = size.width * 0.95f,
+                    ),
+                )
+            } else if (p.dark) {
                 drawRect(
                     brush = Brush.radialGradient(
                         0f to p.pageLift,

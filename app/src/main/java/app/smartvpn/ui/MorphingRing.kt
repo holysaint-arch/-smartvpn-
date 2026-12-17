@@ -286,6 +286,7 @@ fun MorphingRing(
     }
 
     val dark = LocalPalette.current.dark
+    val violet = LocalPalette.current.violet
     val tables = remember { RingTables() }
     val xs = remember { FloatArray(SEGMENTS + 1) }
     val ys = remember { FloatArray(SEGMENTS + 1) }
@@ -310,7 +311,7 @@ fun MorphingRing(
                 .size(268.dp)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
         ) {
-            drawRing(motion, kind, if (reducedMotion) 0.35f else 1f, dark, tables, xs, ys, gx, gy, ring, ghost)
+            drawRing(motion, kind, if (reducedMotion) 0.35f else 1f, dark, violet, tables, xs, ys, gx, gy, ring, ghost)
         }
         StatusOverlay(kind = kind, primary = primary, sub = sub, sinceMs = sinceMs, onTryAgain = onTryAgain)
     }
@@ -320,7 +321,15 @@ fun MorphingRing(
 private fun StatusOverlay(kind: EntityKind, primary: String, sub: String, sinceMs: Long, onTryAgain: () -> Unit) {
     val p = LocalPalette.current
     val dark = p.dark
-    val primaryColor = if (dark) {
+    val violet = p.violet
+    val primaryColor = if (violet) {
+        when (kind) {
+            EntityKind.CONNECTED -> Color.White
+            EntityKind.CONNECTING -> Color(0xFFE4DCFF)
+            EntityKind.FAILED -> Color(0xFFB7A9D6)
+            EntityKind.OFF -> Color(0xFF9186AB)
+        }
+    } else if (dark) {
         when (kind) {
             EntityKind.CONNECTED -> Color.White
             EntityKind.CONNECTING -> Color(0xFFE2E2E2)
@@ -361,7 +370,7 @@ private fun StatusOverlay(kind: EntityKind, primary: String, sub: String, sinceM
             maxLines = 1,
             modifier = Modifier.graphicsLayer { alpha = pulse },
             style = LocalTextStyle.current.copy(
-                shadow = if (kind == EntityKind.CONNECTED && dark) Shadow(Color.White.copy(alpha = 0.32f), Offset.Zero, 18f) else null,
+                shadow = if (kind == EntityKind.CONNECTED && dark) Shadow((if (violet) Color(0xFFA78BFA) else Color.White).copy(alpha = if (violet) 0.5f else 0.32f), Offset.Zero, 18f) else null,
             ),
         )
         if (kind == EntityKind.CONNECTING) {
@@ -378,7 +387,7 @@ private fun StatusOverlay(kind: EntityKind, primary: String, sub: String, sinceM
                         .width(31.dp)
                         .height(1.5.dp)
                         .graphicsLayer { translationX = sweep * 31.dp.toPx() }
-                        .background(Brush.horizontalGradient(listOf(Color.Transparent, (if (dark) Color.White else Color(0xFF0A0A0A)).copy(alpha = 0.85f), Color.Transparent))),
+                        .background(Brush.horizontalGradient(listOf(Color.Transparent, (if (violet) Color(0xFFC4B5FD) else if (dark) Color.White else Color(0xFF0A0A0A)).copy(alpha = 0.85f), Color.Transparent))),
                 )
             }
         }
@@ -386,7 +395,7 @@ private fun StatusOverlay(kind: EntityKind, primary: String, sub: String, sinceM
         val subText = if (kind == EntityKind.CONNECTED && sinceMs > 0L) sessionText(sinceMs) else sub
         Text(
             subText,
-            color = if (dark) Color(0xFF7D7D7D) else Color(0xFF7A7A7A),
+            color = if (violet) Color(0xFF9186AB) else if (dark) Color(0xFF7D7D7D) else Color(0xFF7A7A7A),
             fontSize = 10.sp,
             letterSpacing = 1.8.sp,
             maxLines = 1,
@@ -395,7 +404,7 @@ private fun StatusOverlay(kind: EntityKind, primary: String, sub: String, sinceM
         if (kind == EntityKind.FAILED) {
             Text(
                 "TRY AGAIN",
-                color = if (dark) Color(0xFFD4D4D4) else Color(0xFF1F1F1F),
+                color = if (violet) Color(0xFFE4DCFF) else if (dark) Color(0xFFD4D4D4) else Color(0xFF1F1F1F),
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 2.1.sp,
@@ -429,6 +438,7 @@ private fun DrawScope.drawRing(
     kind: EntityKind,
     motionScale: Float,
     dark: Boolean,
+    violet: Boolean,
     tb: RingTables,
     xs: FloatArray,
     ys: FloatArray,
@@ -474,9 +484,9 @@ private fun DrawScope.drawRing(
         }
     }
     val blend = if (dark) BlendMode.Plus else BlendMode.SrcOver
-    val haloColor = if (dark) Color.White else Color(0xFF0C0C0E)
-    val ghostColor = if (dark) Color(0xFFDCE1E8) else Color(0xFF3C3E44)
-    val rimColor = if (dark) Color(0xFFF5F7FA) else Color(0xFF0E0E12)
+    val haloColor = if (violet) Color(0xFF8B5CF6) else if (dark) Color.White else Color(0xFF0C0C0E)
+    val ghostColor = if (violet) Color(0xFFA78BFA) else if (dark) Color(0xFFDCE1E8) else Color(0xFF3C3E44)
+    val rimColor = if (violet) Color(0xFFEDE9FE) else if (dark) Color(0xFFF5F7FA) else Color(0xFF0E0E12)
     val rimBase = if (dark) 0.16f else 0.20f
     val rimGain = if (dark) 0.84f else 0.76f
     val rimCap = if (dark) 1f else 0.96f
@@ -486,8 +496,8 @@ private fun DrawScope.drawRing(
         scale(unit, unit, pivot = Offset.Zero)
     }) {
         // The disc behind the status text: dark smoked glass, or pale frosted alabaster.
-        val discCenter = if (dark) Color(0xDB0C0C0C) else Color(0xE0FFFFFF)
-        val discEdge = if (dark) Color(0xEB050505) else Color(0xEBF4F2ED)
+        val discCenter = if (violet) Color(0xE11E1338) else if (dark) Color(0xDB0C0C0C) else Color(0xE0FFFFFF)
+        val discEdge = if (violet) Color(0xF007050D) else if (dark) Color(0xEB050505) else Color(0xEBF4F2ED)
         drawCircle(
             brush = Brush.radialGradient(
                 0f to discCenter,
@@ -502,8 +512,8 @@ private fun DrawScope.drawRing(
         clipPath(disc) {
             drawRect(
                 brush = Brush.linearGradient(
-                    0f to Color.White.copy(alpha = if (dark) 0.045f else 0.85f),
-                    0.48f to Color.White.copy(alpha = if (dark) 0.012f else 0.25f),
+                    0f to (if (violet) Color(0xFFEDE9FE) else Color.White).copy(alpha = if (violet) 0.08f else if (dark) 0.045f else 0.85f),
+                    0.48f to (if (violet) Color(0xFFA78BFA) else Color.White).copy(alpha = if (violet) 0.025f else if (dark) 0.012f else 0.25f),
                     0.49f to Color.Transparent,
                     1f to Color.Transparent,
                     start = Offset(-BASE_R, -BASE_R),

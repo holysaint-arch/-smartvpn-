@@ -78,4 +78,31 @@ class PaletteTest {
         assertTrue("glow on background ${contrast(p.glow, p.background)}", contrast(p.glow, p.background) >= 7.0)
         assertTrue("selected text ${contrast(p.selectedText, p.selectedFillB)}", contrast(p.selectedText, p.selectedFillB) >= 7.0)
     }
+
+    @Test
+    fun violetKeepsItsColorsAndIsDark() {
+        val p = eternalPalette(dark = true, violet = true)
+        assertTrue(p.dark && p.violet)
+        assertEquals(Color(0xFF07050D), p.background)
+        assertEquals(Color(0xFF0C0816), p.surface)
+        assertEquals(Color(0xFFA78BFA), p.glow)
+    }
+
+    @Test
+    fun violetTextIsReadableOnEverySurface() {
+        val p = eternalPalette(dark = true, violet = true)
+        for (bg in listOf(p.background, p.surface, p.surfaceHigh)) {
+            for ((name, fg) in listOf("text" to p.text, "muted" to p.muted, "faint" to p.faint, "ok" to p.ok, "warn" to p.warn, "danger" to p.danger, "destructive" to p.destructive)) {
+                assertTrue("violet $name on $bg is ${contrast(fg, bg)}", contrast(fg, bg) >= 4.5)
+            }
+        }
+    }
+
+    @Test
+    fun violetButtonsAndSelectedTab() {
+        val p = eternalPalette(dark = true, violet = true)
+        assertTrue("onGlow on glow ${contrast(p.onGlow, p.glow)}", contrast(p.onGlow, p.glow) >= 4.5)
+        assertTrue("selected text A ${contrast(p.selectedText, p.selectedFillA)}", contrast(p.selectedText, p.selectedFillA) >= 4.5)
+        assertTrue("selected text B ${contrast(p.selectedText, p.selectedFillB)}", contrast(p.selectedText, p.selectedFillB) >= 4.5)
+    }
 }
