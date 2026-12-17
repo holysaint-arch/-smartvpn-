@@ -28,6 +28,7 @@ import app.smartvpn.core.ConfigBuilder
 import app.smartvpn.core.EngineServer
 import app.smartvpn.core.LocalProxy
 import app.smartvpn.core.ShareProxy
+import app.smartvpn.data.ConnectIntent
 import app.smartvpn.data.ShareSettings
 import app.smartvpn.data.AppSettings
 import app.smartvpn.data.UserPrefs
@@ -85,6 +86,9 @@ class SmartVpnService : VpnService(), PlatformInterface {
         const val ACTION_FASTEST = "app.smartvpn.FASTEST"
         const val ACTION_PAUSE = "app.smartvpn.PAUSE"
         const val ACTION_RESUME = "app.smartvpn.RESUME"
+
+        /** Sent after a reboot or an app update: reconnect if the user had the VPN on. */
+        const val ACTION_RESTORE = "app.smartvpn.RESTORE"
 
         /** Leave out (or empty) for Smart Connect; set to a profile id to use only that profile. */
         const val EXTRA_PROFILE_ID = "profile_id"
@@ -150,25 +154,82 @@ class SmartVpnService : VpnService(), PlatformInterface {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_CONNECT -> {
+        val action = intent?.action
+        when {
+            action == ACTION_CONNECT -> {
                 goForeground("Connecting...")
                 // Without an explicit config (tile, notification) the saved pick is used, never a silent reset.
                 connect(
-                    intent.getStringExtra(EXTRA_PROFILE_ID)?.takeIf { it.isNotEmpty() }
+                    intent?.getStringExtra(EXTRA_PROFILE_ID)?.takeIf { it.isNotEmpty() }
                         ?: UserPrefs.state.value.selectedId.takeIf { it.isNotEmpty() && ProfileStore.find(it) != null },
                 )
             }
-            ACTION_DISCONNECT -> disconnect()
-            ACTION_TEST -> testServers(intent.getStringArrayExtra(EXTRA_TEST_IDS)?.toSet())
-            ACTION_FASTEST -> wake.trySend(Wake.RETEST)
-            ACTION_PAUSE -> pause()
-            ACTION_RESUME -> {
+            action == ACTION_DISCONNECT -> disconnect()
+            action == ACTION_TEST -> testServers(intent?.getStringArrayExtra(EXTRA_TEST_IDS)?.toSet())
+            action == ACTION_FASTEST -> wake.trySend(Wake.RETEST)
+            action == ACTION_PAUSE -> pause()
+            action == ACTION_RESUME -> {
                 goForeground("Resuming...")
-                connect(lastSelectedId)
+                connect(lastSelectedId ?: savedSessionProfile())
+            }
+            // Android restarted the service after closing the app (no intent), a reboot / update, or the
+            // system's always-on VPN started it.
+            action == null || action == ACTION_RESTORE || action == VpnService.SERVICE_INTERFACE -> {
+                val restored = restore(alwaysOn = action == VpnService.SERVICE_INTERFACE)
+                if (!restored) {
+                    if (action == null) {
+                        stopSelf()
+                    } else {
+                        // Started with startForegroundService, so a notification must be shown before stopping.
+                        try { goForeground("ETERNAL") } catch (e: Exception) { /* nothing to show it for */ }
+                        leaveForeground()
+                    }
+                }
             }
         }
-        return START_NOT_STICKY
+        // Sticky only while the user wants the VPN on, so Disconnect really ends the service.
+        return if (wantConnected) START_STICKY else START_NOT_STICKY
+    }
+
+    /** The config the last session started with, if it still exists; otherwise the user's saved pick. */
+    private fun savedSessionProfile(): String? {
+        val stored = ConnectIntent.profileId(this)
+        val pick = UserPrefs.state.value.selectedId
+        return planRestore(
+            wanted = true,
+            permissionGranted = true,
+            storedId = stored,
+            storedExists = stored.isNotEmpty() && ProfileStore.find(stored) != null,
+            pickId = pick,
+            pickExists = pick.isNotEmpty() && ProfileStore.find(pick) != null,
+        ).profileId
+    }
+
+    /** Reconnects after Android brought the service back. Returns true when a session was started. */
+    private fun restore(alwaysOn: Boolean): Boolean {
+        val stored = ConnectIntent.profileId(this)
+        val pick = UserPrefs.state.value.selectedId
+        val plan = planRestore(
+            wanted = ConnectIntent.wanted(this) || alwaysOn,
+            permissionGranted = prepare(this) == null,
+            storedId = stored,
+            storedExists = stored.isNotEmpty() && ProfileStore.find(stored) != null,
+            pickId = pick,
+            pickExists = pick.isNotEmpty() && ProfileStore.find(pick) != null,
+        )
+        if (!plan.connect) {
+            VpnStatus.log("Not reconnecting: ${plan.reason}")
+            return false
+        }
+        VpnStatus.log(if (alwaysOn) "Always-on VPN started the service; reconnecting" else "Android restarted the service; reconnecting")
+        try {
+            goForeground("Reconnecting...")
+        } catch (e: Exception) {
+            // The system may refuse a notification here; the tunnel itself is still worth bringing back.
+            VpnStatus.log("Could not show the notification: ${e.message}")
+        }
+        connect(plan.profileId)
+        return true
     }
 
     override fun onRevoke() {
@@ -192,6 +253,8 @@ class SmartVpnService : VpnService(), PlatformInterface {
     private fun connect(selectedId: String?) {
         wantConnected = true
         lastSelectedId = selectedId
+        ConnectIntent.setProfile(this, selectedId)
+        ConnectIntent.setWanted(this, true)
         val previous = mainJob
         mainJob = scope.launch {
             previous?.cancelAndJoin()
@@ -203,6 +266,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
     /** Pause: tunnel off and internet open, but the pick stays and Resume brings it back. */
     private fun pause() {
         wantConnected = false
+        ConnectIntent.setWanted(this, false)
         val previous = mainJob
         mainJob = scope.launch {
             previous?.cancelAndJoin()
@@ -217,6 +281,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
 
     private fun disconnect() {
         wantConnected = false
+        ConnectIntent.setWanted(this, false)
         val previous = mainJob
         mainJob = scope.launch {
             previous?.cancelAndJoin()

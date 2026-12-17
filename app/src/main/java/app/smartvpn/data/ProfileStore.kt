@@ -7,10 +7,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
-/** Saves the profile list on the phone (private app storage). */
+/**
+ * Saves the profile list on the phone (private app storage), encrypted with a key from the Android Keystore.
+ * Older versions stored the list as plain text; it is read once, saved again encrypted, and the plain copy removed.
+ * If encryption is not possible, the plain copy is kept, so servers are never lost.
+ */
 object ProfileStore {
     private const val PREFS = "smartvpn_profiles"
     private const val KEY = "list"
+    private const val ENC_KEY = "list_enc"
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -27,12 +32,22 @@ object ProfileStore {
     fun init(context: Context) {
         if (appContext != null) return
         appContext = context.applicationContext
-        val raw = prefs().getString(KEY, null) ?: return
-        _profiles.value = try {
+        val encrypted = prefs().getString(ENC_KEY, null)
+        val legacy = prefs().getString(KEY, null)
+        val decrypted = if (encrypted != null) SecureStore.decrypt(encrypted) else null
+        if (encrypted != null && decrypted == null && legacy == null) {
+            // The key could not open the saved list (rare Keystore trouble). Keep the blob so it is never overwritten.
+            prefs().edit().putString("list_enc_unreadable", encrypted).apply()
+        }
+        val raw = decrypted ?: legacy ?: return
+        val list = try {
             json.decodeFromString(serializer, raw)
         } catch (e: Exception) {
             emptyList()
         }
+        _profiles.value = list
+        // Move an old plain-text list to the encrypted form.
+        if (list.isNotEmpty() && (encrypted == null || legacy != null)) save(list)
     }
 
     /** Adds profiles, skipping ones that already exist. Returns how many were new. */
@@ -87,7 +102,16 @@ object ProfileStore {
 
     private fun save(list: List<Profile>) {
         _profiles.value = list
-        prefs().edit().putString(KEY, json.encodeToString(serializer, list)).apply()
+        val text = json.encodeToString(serializer, list)
+        val encrypted = SecureStore.encrypt(text)
+        val edit = prefs().edit()
+        // The encrypted copy is used only if it reads back to exactly the same text.
+        if (encrypted != null && SecureStore.decrypt(encrypted) == text) {
+            edit.putString(ENC_KEY, encrypted).remove(KEY)
+        } else {
+            edit.putString(KEY, text).remove(ENC_KEY)
+        }
+        edit.apply()
     }
 
     private fun prefs() =

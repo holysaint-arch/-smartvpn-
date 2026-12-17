@@ -20,11 +20,10 @@ object ShareSettings {
         if (appContext != null) return
         appContext = context.applicationContext
         val p = prefs()
-        var pass = p.getString("pass", null)
-        if (pass == null) {
-            pass = randomPass()
-            p.edit().putString("pass", pass).apply()
-        }
+        // Newer versions keep the password encrypted ("pass_enc"); older ones kept it as plain text ("pass").
+        var pass = p.getString("pass_enc", null)?.let { SecureStore.decrypt(it) } ?: p.getString("pass", null)
+        if (pass == null) pass = randomPass()
+        savePass(pass)
         _state.value = Share(
             enabled = p.getBoolean("enabled", false),
             port = p.getInt("port", 8282),
@@ -43,7 +42,19 @@ object ShareSettings {
     fun newPassword() {
         val pass = randomPass()
         _state.value = _state.value.copy(pass = pass)
-        prefs().edit().putString("pass", pass).apply()
+        savePass(pass)
+    }
+
+    /** Stores the password encrypted when the Keystore works, plain text otherwise (never lost). */
+    private fun savePass(pass: String) {
+        val encrypted = SecureStore.encrypt(pass)
+        val edit = prefs().edit()
+        if (encrypted != null && SecureStore.decrypt(encrypted) == pass) {
+            edit.putString("pass_enc", encrypted).remove("pass")
+        } else {
+            edit.putString("pass", pass).remove("pass_enc")
+        }
+        edit.apply()
     }
 
     private fun randomPass(): String {
