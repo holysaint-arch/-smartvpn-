@@ -75,7 +75,7 @@ jobs:
 
       # 3) Checks. They run after the APK is uploaded, so you can still download it, but a failure turns the run red.
       - name: Run unit tests
-        run: gradle :app:testDebugUnitTest --stacktrace
+        run: run: gradle :app:testDebugUnitTest --rerun --stacktrace
 
       - name: Check generated configs with the real sing-box
         run: |
