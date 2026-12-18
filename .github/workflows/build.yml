@@ -1,5 +1,7 @@
 name: Build APK
 
+# Runs on GitHub's servers every time you upload files, or when you press
+# "Run workflow" on the Actions tab. Takes about 10-15 minutes.
 on:
   push:
   workflow_dispatch:
@@ -8,6 +10,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      HAS_KEY: ${{ secrets.ETERNAL_KEYSTORE_BASE64 != '' }}
     steps:
       - name: Get the project files
         uses: actions/checkout@v4
@@ -30,17 +34,21 @@ jobs:
         with:
           ndk-version: r28
 
+      # GitHub's runner already has the Android SDK; just accept licenses and make sure the platform is there
       - name: Prepare Android SDK
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
 
+      # 1) The VPN engine (sing-box) packaged as an Android library
       - name: Build sing-box library
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
           git clone --depth 1 --branch v1.11.15 https://github.com/SagerNet/sing-box.git "$RUNNER_TEMP/sing-box"
           cd "$RUNNER_TEMP/sing-box"
+          # The engine must be exactly the reviewed release. If the tag ever points somewhere else, stop.
+          test "$(git rev-parse HEAD)" = "bc35aca01704497c179da1a03e45ad8e32f1a51b"
           go install -v github.com/sagernet/gomobile/cmd/gomobile@v0.1.4
           go install -v github.com/sagernet/gomobile/cmd/gobind@v0.1.4
           export PATH="$PATH:$(go env GOPATH)/bin"
@@ -49,6 +57,7 @@ jobs:
           cp libbox.aar "$GITHUB_WORKSPACE/app/libs/libbox.aar"
           ls -la "$GITHUB_WORKSPACE/app/libs"
 
+      # 2) The app itself
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -64,12 +73,11 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
+      # 3) Checks. They run after the APK is uploaded, so you can still download it, but a failure turns the run red.
       - name: Run unit tests
-        continue-on-error: true
         run: gradle :app:testDebugUnitTest --stacktrace
 
       - name: Check generated configs with the real sing-box
-        continue-on-error: true
         run: |
           cd "$RUNNER_TEMP/sing-box"
           go build -tags "with_gvisor,with_quic,with_wireguard,with_ech,with_utls,with_clash_api" -o "$RUNNER_TEMP/sing-box-bin" ./cmd/sing-box
@@ -89,3 +97,26 @@ jobs:
             app/build/test-configs
             app/build/reports/tests
           if-no-files-found: ignore
+
+      # 4) The store build. It only runs when the signing secrets exist in the repository settings.
+      - name: Build signed release
+        if: env.HAS_KEY == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.ETERNAL_KEYSTORE_BASE64 }}
+          ETERNAL_KEYSTORE_PASSWORD: ${{ secrets.ETERNAL_KEYSTORE_PASSWORD }}
+          ETERNAL_KEY_ALIAS: ${{ secrets.ETERNAL_KEY_ALIAS }}
+          ETERNAL_KEY_PASSWORD: ${{ secrets.ETERNAL_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/eternal-release.jks"
+          export ETERNAL_KEYSTORE_FILE="$RUNNER_TEMP/eternal-release.jks"
+          gradle :app:assembleRelease :app:bundleRelease --stacktrace
+
+      - name: Upload signed release
+        if: env.HAS_KEY == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ETERNAL-release
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
