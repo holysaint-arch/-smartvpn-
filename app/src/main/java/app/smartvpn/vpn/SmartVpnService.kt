@@ -744,34 +744,56 @@ class SmartVpnService : VpnService(), PlatformInterface {
             updateNotification(null)
             refreshIp(direct = true)
 
-            // Watch.
+            // Watch. The network is looked at every 2 seconds (cheap, local); traffic is probed every 10 seconds.
+            // OpenVPN keeps its UDP socket on the network it started on, so after the internet drops or the network
+            // changes, the quickest reliable recovery is to start it again, not to wait for it to notice.
             var failures = 0
+            var ticks = 0
+            var networkProblem = false
             while (currentCoroutineContext().isActive) {
-                delay(10_000)
+                delay(2_000)
+                ticks++
                 if (noNetwork()) {
-                    // No internet: wait quietly instead of probing and giving up the connection.
+                    // No internet: wait quietly (no probes), then start OpenVPN again on the network that comes back.
                     VpnStatus.set(VpnState.Connecting(STEP_WAITING_FOR_INTERNET))
                     updateNotification("Waiting for the internet...")
-                    failures = 0
                     awaitNetwork()
-                    VpnStatus.log("Network is back, checking the connection")
-                    continue
+                    VpnStatus.log("Network is back, restarting OpenVPN on it")
+                    networkProblem = true
+                    break
+                }
+                val now = NetworkKey.current(this)
+                if (now != networkKey && now != "offline" && !now.endsWith("unknown") && !networkKey.endsWith("unknown")) {
+                    VpnStatus.log("The network changed, restarting OpenVPN on it")
+                    networkProblem = true
+                    break
                 }
                 if (engine.ended || engine.failure != null) {
                     VpnStatus.log("OpenVPN connection ended: ${engine.failure ?: "closed"}")
                     break
                 }
+                if (ticks % 5 != 0) continue
                 val ms = withContext(Dispatchers.IO) { Prober.probe(null, PROBE_TIMEOUT_MS) }
                 if (ms != null) {
                     failures = 0
                     VpnStatus.set(VpnState.Connected(profile.id, profile.name, ms))
-                } else if (++failures >= 3) {
-                    VpnStatus.log("OpenVPN stopped carrying traffic")
-                    break
+                } else {
+                    failures++
+                    // Show the truth while we find out why, and check whether the internet itself is down.
+                    if (VpnStatus.state.value is VpnState.Connected) VpnStatus.set(VpnState.Connecting("Checking the connection"))
+                    if (!withContext(Dispatchers.IO) { directInternetUp(endpointsOf(profile)) }) {
+                        VpnStatus.set(VpnState.Connecting(STEP_WAITING_FOR_INTERNET))
+                        updateNotification("Waiting for the internet...")
+                        failures = 0
+                    } else if (failures >= 2) {
+                        VpnStatus.log("OpenVPN stopped carrying traffic")
+                        break
+                    }
                 }
             }
             if (!currentCoroutineContext().isActive) return SessionEnd.CANCELLED
-            NetworkMemory.record(networkKey, profile.id, false)
+            // A dropped network says nothing about the server, so it does not count against it.
+            if (!networkProblem) NetworkMemory.record(networkKey, profile.id, false)
             withContext(Dispatchers.IO) { engine.stop() }
             ovpn = null
             withContext(Dispatchers.IO) { stopBox() }
