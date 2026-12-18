@@ -99,6 +99,8 @@ class SmartVpnService : VpnService(), PlatformInterface {
         private const val CHANNEL_ID = "vpn_status"
         private const val NOTIFICATION_ID = 1
         private const val PROBE_TIMEOUT_MS = 6000L
+        private const val OUTAGE_POLL_MS = 5_000L
+        private const val OUTAGE_WAIT_CAP_MS = 120_000L
         private val ANSI = Regex("\u001B\\[[0-9;]*m")
     }
 
@@ -358,6 +360,37 @@ class SmartVpnService : VpnService(), PlatformInterface {
 
     private fun noNetwork() = pickBestNetwork() == null
 
+    /** The IP addresses (not names) of a profile's server, for the direct internet test. */
+    private fun endpointsOf(profile: Profile): List<Pair<String, Int>> {
+        val host = (profile.outbound["server"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return emptyList()
+        val port = (profile.outbound["server_port"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: return emptyList()
+        val isIp = host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))
+        return if (isIp) listOf(host to port) else emptyList()
+    }
+
+    /**
+     * True when a plain connection outside the tunnel succeeds on the real network. Used only after the VPN check failed,
+     * to tell "the internet is down" (wait) from "this server is down" (switch). Several targets, so one blocked
+     * address cannot make the internet look down.
+     */
+    private fun directInternetUp(extra: List<Pair<String, Int>>): Boolean {
+        val network = pickBestNetwork() ?: return false
+        for ((host, port) in extra + listOf("1.1.1.1" to 443, "8.8.8.8" to 443)) {
+            val socket = java.net.Socket()
+            try {
+                protect(socket)
+                network.bindSocket(socket)
+                socket.connect(java.net.InetSocketAddress(host, port), 2_500)
+                return true
+            } catch (e: Exception) {
+                // this target did not answer
+            } finally {
+                try { socket.close() } catch (e: Exception) { }
+            }
+        }
+        return false
+    }
+
     /** Suspends until a real (non-VPN) network with internet exists. No connection attempts happen meanwhile. */
     private suspend fun awaitNetwork() {
         if (!noNetwork()) return
@@ -558,6 +591,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
     private suspend fun watchSingbox(list: List<Entry>, first: Entry, smart: Boolean) {
         var current = first
         var failures = 0
+        var gaveUpWaiting = false
         var networkKey = NetworkKey.current(this)
         releaseKillSwitch()
         wake.tryReceive()
@@ -572,7 +606,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
                 awaitNetwork()
                 VpnStatus.log("Network is back, checking the connection")
             } else {
-                reason = withTimeoutOrNull(if (failures > 0) 4_000L else 25_000L) { wake.receive() }
+                reason = withTimeoutOrNull(if (failures > 0) 4_000L else 20_000L) { wake.receive() }
             }
 
             if (reason == Wake.RETEST && smart) {
@@ -593,12 +627,35 @@ class SmartVpnService : VpnService(), PlatformInterface {
             val latency = withContext(Dispatchers.IO) { Prober.probe(proxy, PROBE_TIMEOUT_MS) }
             if (latency != null) {
                 failures = 0
+                gaveUpWaiting = false
                 VpnStatus.set(VpnState.Connected(current.profile.id, current.profile.name, latency))
                 continue
             }
             if (noNetwork()) {
                 // The internet went away while we were checking; that says nothing about the server.
                 failures = 0
+                continue
+            }
+            // The check failed, so do not keep showing "Connected" while we find out why.
+            if (VpnStatus.state.value is VpnState.Connected) VpnStatus.set(VpnState.Connecting("Checking the connection"))
+            // Is the internet itself down (router or provider), or only this server? Ask the real network directly.
+            val internetUp = withContext(Dispatchers.IO) { directInternetUp(endpointsOf(current.profile)) }
+            if (!internetUp && !gaveUpWaiting) {
+                VpnStatus.log("The internet looks down. Waiting quietly, no server tests")
+                VpnStatus.set(VpnState.Connecting(STEP_WAITING_FOR_INTERNET))
+                updateNotification("Waiting for the internet...")
+                var waited = 0L
+                while (currentCoroutineContext().isActive && waited < OUTAGE_WAIT_CAP_MS) {
+                    delay(OUTAGE_POLL_MS)
+                    waited += OUTAGE_POLL_MS
+                    if (noNetwork()) break
+                    if (withContext(Dispatchers.IO) { directInternetUp(endpointsOf(current.profile)) }) break
+                }
+                // If the wait ran out, treat the next failure as a real server problem (the direct test may be wrong here).
+                if (waited >= OUTAGE_WAIT_CAP_MS) gaveUpWaiting = true
+                VpnStatus.log("Checking the connection again")
+                failures = 0
+                wake.trySend(Wake.CHECK)
                 continue
             }
             failures++
