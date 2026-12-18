@@ -59,4 +59,35 @@ object Prober {
         }
         return null
     }
+
+    /**
+     * Rough download speed through the proxy in kilobits per second, from a short download of at most [maxMs].
+     * Returns null when too little arrived to say anything. Used only to choose between servers with similar ping.
+     */
+    fun speedKbps(local: LocalProxy?, maxMs: Long = 2500): Long? {
+        val client = clientThrough(local, maxMs + 2000)
+        val started = SystemClock.elapsedRealtime()
+        var bytes = 0L
+        try {
+            val request = Request.Builder()
+                .url("https://speed.cloudflare.com/__down?bytes=3000000")
+                .header("Cache-Control", "no-cache")
+                .build()
+            client.newCall(request).execute().use { response ->
+                val body = response.body
+                if (!response.isSuccessful || body == null) return null
+                val input = body.byteStream()
+                val buffer = ByteArray(16 * 1024)
+                while (SystemClock.elapsedRealtime() - started < maxMs) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    bytes += n
+                }
+            }
+        } catch (e: Exception) {
+            // keep what arrived before the error
+        }
+        val ms = maxOf(1L, SystemClock.elapsedRealtime() - started)
+        return if (bytes < 50_000L) null else bytes * 8L / ms
+    }
 }

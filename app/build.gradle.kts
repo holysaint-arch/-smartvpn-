@@ -17,8 +17,8 @@ android {
         applicationId = "app.smartvpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 23
-        versionName = "0.22.1"
+        versionCode = 24
+        versionName = "0.23.0"
 
         // The sing-box library is built for these two CPU types only.
         // arm64-v8a covers virtually every phone made since ~2017.
@@ -35,6 +35,16 @@ android {
             keyAlias = "smartvpn"
             keyPassword = "smartvpn123"
         }
+        // The store key. It is never in the repo: the build reads it from secrets, and this block does nothing without them.
+        val releaseStore = System.getenv("ETERNAL_KEYSTORE_FILE")
+        if (!releaseStore.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(releaseStore)
+                storePassword = System.getenv("ETERNAL_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ETERNAL_KEY_ALIAS")
+                keyPassword = System.getenv("ETERNAL_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -46,6 +56,7 @@ android {
         }
         release {
             isMinifyEnabled = false
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
 

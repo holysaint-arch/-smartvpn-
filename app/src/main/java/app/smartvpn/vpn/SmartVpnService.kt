@@ -577,7 +577,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
 
         val pingMs = timeLeftMs.coerceIn(3000L, 5000L).toInt()
         var current: Entry? =
-            if (smart) chooseFastest(list, networkKey, null, pingMs) else verifyFixed(start, networkKey)
+            if (smart) chooseFastest(list, networkKey, null, pingMs, measureSpeed = true) else verifyFixed(start, networkKey)
         if (current == null) {
             withContext(Dispatchers.IO) { stopBox() }
             return SessionEnd.NO_SERVER
@@ -611,7 +611,7 @@ class SmartVpnService : VpnService(), PlatformInterface {
 
             if (reason == Wake.RETEST && smart) {
                 networkKey = NetworkKey.current(this)
-                val better = chooseFastest(list, networkKey, null, 5000)
+                val better = chooseFastest(list, networkKey, null, 5000, measureSpeed = true)
                 if (better == null) {
                     withContext(Dispatchers.IO) { stopBox() }
                     VpnStatus.log("None of the configs worked")
@@ -821,7 +821,13 @@ class SmartVpnService : VpnService(), PlatformInterface {
     }
 
     /** Pings every server at once, then takes the fastest one that really carries traffic. */
-    private suspend fun chooseFastest(list: List<Entry>, networkKey: String, avoid: Entry?, pingMs: Int = 5000): Entry? {
+    private suspend fun chooseFastest(
+        list: List<Entry>,
+        networkKey: String,
+        avoid: Entry?,
+        pingMs: Int = 5000,
+        measureSpeed: Boolean = false,
+    ): Entry? {
         val api = clash ?: return null
         VpnStatus.set(VpnState.Connecting("Testing ${list.size} server(s)"))
         updateNotification("Testing ${list.size} servers...")
@@ -841,6 +847,39 @@ class SmartVpnService : VpnService(), PlatformInterface {
         val ranked = list.filter { result.containsKey(it.tag) }.sortedBy { result[it.tag] }
         val order = if (avoid != null) ranked.filter { it != avoid } + ranked.filter { it == avoid } else ranked
         VpnStatus.log("${ranked.size} of ${list.size} servers answered")
+
+        // Ping is not speed. Among the few servers with similar ping, a short download decides which is fastest.
+        if (measureSpeed && avoid == null && ranked.size >= 2) {
+            val bestPing = result[ranked.first().tag] ?: 0
+            val finalists = ranked.take(3).filter { (result[it.tag] ?: Int.MAX_VALUE) <= maxOf(bestPing * 2, bestPing + 150) }
+            if (finalists.size >= 2) {
+                VpnStatus.set(VpnState.Connecting("Measuring speed"))
+                updateNotification("Measuring speed...")
+                var winner: Entry? = null
+                var winnerSpeed = -1L
+                for (candidate in finalists) {
+                    currentCoroutineContext().ensureActive()
+                    withContext(Dispatchers.IO) { selectAndProbe(api, candidate) } ?: continue
+                    val speed = withContext(Dispatchers.IO) { Prober.speedKbps(local) }
+                    VpnStatus.log("${candidate.profile.name}: ping ${result[candidate.tag]} ms, speed ${if (speed == null) "unknown" else "%.1f Mbit/s".format(speed / 1000.0)}")
+                    if ((speed ?: 0L) > winnerSpeed) {
+                        winner = candidate
+                        winnerSpeed = speed ?: 0L
+                    }
+                }
+                if (winner != null) {
+                    val ok = withContext(Dispatchers.IO) { selectAndProbe(api, winner) }
+                    if (ok != null) {
+                        list.filter { !result.containsKey(it.tag) }.forEach {
+                            NetworkMemory.record(networkKey, it.profile.id, false)
+                        }
+                        NetworkMemory.record(networkKey, winner.profile.id, true)
+                        VpnStatus.set(VpnState.Connected(winner.profile.id, winner.profile.name, ok))
+                        return winner
+                    }
+                }
+            }
+        }
 
         for (entry in order) {
             currentCoroutineContext().ensureActive()
